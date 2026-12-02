@@ -23,8 +23,8 @@ public class SecurityConfig {
 	private final JwtAuthenticationFilter jwtFilter;
 	private final CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
 
-
-	public SecurityConfig(JwtAuthenticationFilter jwtFilter, CustomAuthenticationEntryPoint customAuthenticationEntryPoint) {
+	public SecurityConfig(JwtAuthenticationFilter jwtFilter,
+			CustomAuthenticationEntryPoint customAuthenticationEntryPoint) {
 		this.jwtFilter = jwtFilter;
 		this.customAuthenticationEntryPoint = customAuthenticationEntryPoint;
 	}

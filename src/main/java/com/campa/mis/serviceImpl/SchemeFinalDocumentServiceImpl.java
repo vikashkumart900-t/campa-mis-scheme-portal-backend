@@ -3,7 +3,9 @@ package com.campa.mis.serviceImpl;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.springframework.http.HttpStatus;
@@ -13,12 +15,18 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.campa.mis.dto.request.SchemeRoleStatusUpdateRequest;
+import com.campa.mis.dto.request.UpdateUserAccountStatusRequest;
 import com.campa.mis.dto.response.SchemeFinalDocumentResponse;
 import com.campa.mis.entity.SchemeFinalDocumentEntity;
 import com.campa.mis.entity.SchemeRoleStatusEntity;
+import com.campa.mis.entity.UserAccountEntity;
+import com.campa.mis.exception.ResourceNotFoundException;
 import com.campa.mis.repo.SchemeFinalDocumentRepository;
 import com.campa.mis.repo.SchemeRoleStatusRepository;
+import com.campa.mis.repo.UserAccountRepository;
+import com.campa.mis.service.PariveshEmailService;
 import com.campa.mis.service.SchemeFinalDocumentService;
+
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -27,6 +35,8 @@ public class SchemeFinalDocumentServiceImpl implements SchemeFinalDocumentServic
 
 	private final SchemeFinalDocumentRepository finalDocumentRepository;
 	private final SchemeRoleStatusRepository schemeRoleStatusRepository;
+	private final UserAccountRepository userAccountRepository;
+	private final PariveshEmailService pariveshEmailService;
 
 	// POST: SAVE / UPDATE DOCUMENTS
 	@Override
@@ -182,6 +192,41 @@ public class SchemeFinalDocumentServiceImpl implements SchemeFinalDocumentServic
 	@Override
 	public List<SchemeRoleStatusEntity> getSchemeRoleStatus() {
 		return this.schemeRoleStatusRepository.findAll();
+	}
+
+	@Override
+	@Transactional
+	public UpdateUserAccountStatusRequest updateUserAccountStatus(
+			UpdateUserAccountStatusRequest userAccountStatusRequest) {
+
+		UserAccountEntity user = userAccountRepository.findByEmailIgnoreCase(userAccountStatusRequest.email())
+				.orElseThrow(() -> new ResourceNotFoundException(
+						"User not found with email: " + userAccountStatusRequest.email()));
+
+		user.setAccountStatus(userAccountStatusRequest.accountStatus());
+
+		userAccountRepository.save(user);
+
+		this.pariveshEmailService.sendLoginAprroval(user.getEmail());
+
+		return userAccountStatusRequest;
+
+	}
+
+	@Override
+	public List<Map<String, Object>> getRoleStatusByRoleCode(String roleCode) {
+
+		List<Object[]> results = userAccountRepository.getRoleStatusByRoleCode(roleCode);
+
+		return results.stream().map(row -> {
+			Map<String, Object> map = new HashMap<>();
+
+			map.put("fullName", row[0]);
+			map.put("email", row[1]);
+			map.put("accountStatus", row[2]);
+
+			return map;
+		}).toList();
 	}
 
 }

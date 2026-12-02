@@ -10,6 +10,5 @@ public record EcDecisionResponse(
     String agendaSubject,
     String ecDecision,
     String ecRemarks,
-    String meetingMinutesFileName,
-    String meetingMinutesContentType
+    String meetingMinutesFileName
 ) {}

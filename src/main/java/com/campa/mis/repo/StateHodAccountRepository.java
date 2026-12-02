@@ -16,4 +16,6 @@ public interface StateHodAccountRepository extends JpaRepository<StateHodAccount
 	List<StateHodAccountEntity> findBySchemeIdAndStateCodeIn(Long schemeId, List<String> stateCodes);
 
 	Optional<StateHodAccountEntity> findBySchemeIdAndStateCode(Long schemeId, String stateCode);
+
+	Optional<StateHodAccountEntity> findByEmailIgnoreCaseAndSchemeId(String email, Long schemeId);
 }

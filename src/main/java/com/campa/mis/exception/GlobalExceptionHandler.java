@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -55,16 +56,12 @@ public class GlobalExceptionHandler {
 //				.body(Map.of("status", ex.getStatusCode().value(), "error", "REQUEST_FAILED", "message",
 //						ex.getReason() != null ? ex.getReason() : "Request failed", "timestamp", LocalDateTime.now()));
 //	}
-	
-	@ExceptionHandler(ResponseStatusException.class)
-	public ResponseEntity<Map<String, Object>> handleResponseStatusException(
-	        ResponseStatusException ex) {
 
-	    return ResponseEntity.status(ex.getStatusCode())
-	            .body(Map.of(
-	                    "message",
-	                    ex.getReason() != null ? ex.getReason() : "Request failed"
-	            ));
+	@ExceptionHandler(ResponseStatusException.class)
+	public ResponseEntity<Map<String, Object>> handleResponseStatusException(ResponseStatusException ex) {
+
+		return ResponseEntity.status(ex.getStatusCode())
+				.body(Map.of("message", ex.getReason() != null ? ex.getReason() : "Request failed"));
 	}
 
 	// Invalid JSON request
@@ -99,4 +96,26 @@ public class GlobalExceptionHandler {
 		return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("status", 401, "error", "UNAUTHORIZED",
 				"message", message, "path", path, "timestamp", LocalDateTime.now()));
 	}
+
+	@ExceptionHandler(AuthorizationDeniedException.class)
+	public ResponseEntity<Map<String, Object>> handleAuthorizationDenied(AuthorizationDeniedException ex) {
+
+		Map<String, Object> response = new HashMap<>();
+
+		response.put("error", "You are not authorized to access this resource.");
+
+		return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
+	}
+
+	@ExceptionHandler(ResourceNotFoundException.class)
+	public ResponseEntity<Map<String, String>> handleResourceNotFound(ResourceNotFoundException ex) {
+
+		Map<String, String> response = new HashMap<>();
+
+		response.put("error", "NOT_FOUND");
+		response.put("message", ex.getMessage());
+
+		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
+	}
+
 }

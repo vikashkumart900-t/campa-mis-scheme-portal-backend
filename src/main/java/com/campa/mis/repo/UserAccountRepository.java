@@ -1,6 +1,7 @@
 package com.campa.mis.repo;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,7 +17,7 @@ import jakarta.transaction.Transactional;
 public interface UserAccountRepository extends JpaRepository<UserAccountEntity, Long> {
 
 	Optional<UserAccountEntity> findByEmailIgnoreCase(String email);
-	
+
 	boolean existsByEmailIgnoreCase(String email);
 
 	@Query(value = """
@@ -77,5 +78,10 @@ public interface UserAccountRepository extends JpaRepository<UserAccountEntity, 
 			AND active_token_id = :tokenId
 			""", nativeQuery = true)
 	int clearActiveSession(@Param("userId") Long userId, @Param("tokenId") String tokenId);
+
+	@Query(value = "select ua.full_name,ua.email,ua.account_status from mis_scheme.user_roles ur left join mis_scheme.user_accounts ua \r\n"
+			+ "ON ua.role_id = ur.role_id where ur.role_code=:roleCode", nativeQuery = true)
+
+	List<Object[]> getRoleStatusByRoleCode(@Param("roleCode") String roleCode);
 
 }

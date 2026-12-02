@@ -38,9 +38,6 @@ public class EcDecisionEntity {
 	@Column(name = "meeting_minutes_file_name")
 	private String meetingMinutesFileName;
 
-	@Column(name = "meeting_minutes_content_type")
-	private String meetingMinutesContentType;
-
 	@Column(name = "meeting_minutes_file_data", columnDefinition = "bytea")
 	private byte[] meetingMinutesFileData;
 

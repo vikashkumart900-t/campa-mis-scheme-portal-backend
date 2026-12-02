@@ -42,7 +42,7 @@ public class UserAccountEntity {
 	private String passwordHash;
 
 	@Column(name = "account_status")
-	private String accountStatus = "PENDING_APPROVAL";
+	private String accountStatus;
 
 	@Column(name = "approved_by")
 	private String approvedBy;

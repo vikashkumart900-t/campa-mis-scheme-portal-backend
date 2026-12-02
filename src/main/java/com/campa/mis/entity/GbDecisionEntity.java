@@ -1,9 +1,17 @@
 package com.campa.mis.entity;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -39,9 +47,6 @@ public class GbDecisionEntity {
 	@Column(name = "meeting_minutes_file_name")
 	private String meetingMinutesFileName;
 
-	@Column(name = "meeting_minutes_content_type")
-	private String meetingMinutesContentType;
-
 	@Column(name = "meeting_minutes_file_data", columnDefinition = "bytea")
 	private byte[] meetingMinutesFileData;
 
@@ -50,6 +55,12 @@ public class GbDecisionEntity {
 
 	@Column(name = "updated_at")
 	private OffsetDateTime updatedAt;
+
+	@Column(name = "state_fund", precision = 19, scale = 2)
+	private BigDecimal stateFund;
+
+	@Column(name = "central_fund", precision = 19, scale = 2)
+	private BigDecimal centralFund;
 
 	@PrePersist
 	protected void onCreate() {

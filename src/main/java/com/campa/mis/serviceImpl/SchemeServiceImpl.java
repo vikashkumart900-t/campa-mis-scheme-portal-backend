@@ -30,10 +30,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,10 +77,10 @@ import com.campa.mis.repo.SubAgencyRepository;
 import com.campa.mis.repo.UserAccountRepository;
 import com.campa.mis.repo.UserRoleRepository;
 import com.campa.mis.security.JwtService;
-import com.campa.mis.service.EmailService;
 import com.campa.mis.service.SchemeService;
 
 import lombok.RequiredArgsConstructor;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -112,13 +111,12 @@ public class SchemeServiceImpl implements SchemeService {
 	private final SubAgencyRepository subAgencyRepository;
 	private final ProgramDivisionRepository programDivisionRepository;
 	private final NodalOfficerRepository nodalOfficerRepository;
-	// private final BCryptPasswordEncoder passwordEncoder;
 	private final SchemeRepository schemeRepository;
 	private final UserRoleRepository userRoleRepository;
 	private final UserAccountRepository userAccountRepository;
 	private final JwtService jwtService;
 	private final PasswordResetRequestRepository passwordResetRepository;
-	private final EmailService emailService;
+	private final PariveshEmailServiceImpl pariveshEmailService;
 
 	// 1. Organizations, states, program divisions and sub-agencies
 	@Override
@@ -305,32 +303,6 @@ public class SchemeServiceImpl implements SchemeService {
 
 	}
 
-//	@Override
-//	public ResponseEntity<String> pariveshLogin(LoginRequestDTO request) {
-//
-//		String url = UriComponentsBuilder.fromUriString(baseUrl).path("/api/integration/login")
-//				.queryParam("secretKey", secretKey).build().encode().toUriString();
-//
-//		HttpHeaders headers = new HttpHeaders();
-//		headers.setContentType(MediaType.APPLICATION_JSON);
-//		headers.setAccept(java.util.List.of(MediaType.APPLICATION_JSON));
-//
-//		HttpEntity<LoginRequestDTO> entity = new HttpEntity<>(request, headers);
-//
-//		try {
-//			return restTemplate.exchange(url, HttpMethod.POST, entity, String.class);
-//
-//		} catch (RestClientResponseException ex) {
-//			// Forward the external API's HTTP status and response body.
-//			return ResponseEntity.status(ex.getStatusCode()).contentType(MediaType.APPLICATION_JSON)
-//					.body(ex.getResponseBodyAsString());
-//
-//		} catch (RestClientException ex) {
-//			return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-//					.body("{\"message\":\"Unable to connect to PARIVESH service\"}");
-//		}
-//	}
-
 	@Override
 	@Transactional
 	public ResponseEntity<String> pariveshLogin(LoginRequestDTO request) {
@@ -345,26 +317,37 @@ public class SchemeServiceImpl implements SchemeService {
 		HttpEntity<LoginRequestDTO> entity = new HttpEntity<>(request, headers);
 
 		try {
+
+			// 1. PARIVESH authentication
 			ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.POST, entity, String.class);
 
-			// Parse external response
-			ObjectNode root = (ObjectNode) objectMapper.readTree(response.getBody());
+			// 2. Parse response
+			JsonNode root = objectMapper.readTree(response.getBody());
 
-			// Get CAMPA user
-			UserAccountProjection user = userAccountRepository.findUserForAuthentication(request.username())
-					.orElseThrow(() -> new BadCredentialsException("CAMPA user not found"));
+			if (response.getStatusCode().isError() || root.path("status").asInt() != 200
+					|| !root.path("error").asText("").isBlank()) {
 
-			// Check account status
-			if (!"ACTIVE".equalsIgnoreCase(user.getAccountStatus())) {
-				throw new DisabledException("Your account is not active.");
+				throw new BadCredentialsException(root.path("message").asText("PARIVESH authentication failed"));
 			}
 
-			// Generate CAMPA JWT
+			JsonNode data = root.path("data");
+
+			if (data.isMissingNode() || data.path("jwt").asText("").isBlank()) {
+
+				throw new BadCredentialsException("Invalid PARIVESH login response.");
+			}
+
+			// 3. Extract CAMPA role code from PARIVESH response
+			String roleCode = extractCampaRoleCode(data);
+
+			// 4. Fetch role ID and create/update CAMPA user
+			UserAccountProjection user = getOrCreateCampaUser(request, roleCode, data.path("name").asText(""));
+
+			// 5. Generate CAMPA JWT
 			String accessToken = generateCampaAccessToken(user);
 
-			// Override only data.jwt
-			ObjectNode data = (ObjectNode) root.get("data");
-			data.put("jwt", accessToken);
+			// 6. Override external JWT
+			((ObjectNode) data).put("jwt", accessToken);
 
 			return ResponseEntity.status(response.getStatusCode()).contentType(MediaType.APPLICATION_JSON)
 					.body(objectMapper.writeValueAsString(root));
@@ -379,10 +362,66 @@ public class SchemeServiceImpl implements SchemeService {
 			return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
 					.body("{\"message\":\"Unable to connect to PARIVESH service\"}");
 
+		} catch (BadCredentialsException | AccessDeniedException ex) {
+
+			throw ex;
+
 		} catch (Exception ex) {
 
 			throw new RuntimeException("Failed to process PARIVESH login response: " + ex.getMessage(), ex);
 		}
+	}
+
+	private String extractCampaRoleCode(JsonNode data) {
+
+		JsonNode roles = data.path("roleNameAbbreviationDtos");
+
+		if (!roles.isArray()) {
+			throw new AccessDeniedException("PARIVESH role information not found.");
+		}
+
+		for (JsonNode role : roles) {
+
+			String roleCode = role.path("roleAbbreviation").asText("");
+
+			if ("NATIONAL_CAMPA".equalsIgnoreCase(roleCode) || "FC_DFO".equalsIgnoreCase(roleCode)) {
+
+				return roleCode.toUpperCase(Locale.ROOT);
+			}
+		}
+
+		throw new AccessDeniedException("You are not authorized to access this resource.");
+	}
+
+	private UserAccountProjection getOrCreateCampaUser(LoginRequestDTO request, String roleCode, String fullName) {
+
+		// Fetch internal CAMPA role_id
+		Long roleId = userRoleRepository.findRoleIdByRoleCode(roleCode)
+				.orElseThrow(() -> new IllegalStateException("Role not found: " + roleCode));
+
+		// Find existing user
+		UserAccountEntity account = userAccountRepository.findByEmailIgnoreCase(request.username())
+				.orElseGet(UserAccountEntity::new);
+
+		boolean newUser = account.getUserId() == null;
+
+		account.setEmail(request.username());
+		account.setRoleId(roleId);
+		account.setPasswordHash(passwordEncoder.encode(request.password()));
+
+		if (fullName != null && !fullName.isBlank()) {
+			account.setFullName(fullName);
+		}
+
+		if (newUser) {
+			account.setAccountStatus("ACTIVE");
+
+		}
+
+		userAccountRepository.save(account);
+
+		return userAccountRepository.findUserForAuthentication(request.username())
+				.orElseThrow(() -> new IllegalStateException("Unable to fetch CAMPA user."));
 	}
 
 	private String generateCampaAccessToken(UserAccountProjection user) {
@@ -393,10 +432,7 @@ public class SchemeServiceImpl implements SchemeService {
 
 		String tokenId = UUID.randomUUID().toString();
 
-		UserDetails userDetails = User.withUsername(email).password(user.getPasswordHash())
-				.authorities("ROLE_" + roleCode).build();
-
-		String accessToken = jwtService.generateToken(userDetails, tokenId);
+		String accessToken = jwtService.generateToken(email, roleCode, tokenId);
 
 		Instant expiresAt = Instant.now().plusMillis(expirationTime);
 
@@ -511,12 +547,14 @@ public class SchemeServiceImpl implements SchemeService {
 
 		// The incoming value must be the raw password, never an existing hash.
 		account.setPasswordHash(passwordEncoder.encode(request.password()));
-		account.setAccountStatus("PENDING_APPROVAL");
+		account.setAccountStatus("INACTIVE");
 
 		// Save account
 		UserAccountEntity savedAccount = userAccountRepository.save(account);
 
-		emailService.sendRegistrationEmail(savedAccount.getEmail(), savedAccount.getFullName(), request.password());
+		// savedAccount.getFullName(), request.password());
+		pariveshEmailService.sendRegistrationEmail(savedAccount.getEmail(), savedAccount.getFullName(),
+				request.password());
 
 		return savedAccount;
 
@@ -542,6 +580,11 @@ public class SchemeServiceImpl implements SchemeService {
 		Long userId = user.getUserId();
 		String roleCode = user.getRoleCode();
 
+		if (!"IA".equalsIgnoreCase(roleCode) && !"PD".equalsIgnoreCase(roleCode) && !"HOD".equalsIgnoreCase(roleCode)) {
+
+			throw new AccessDeniedException("You are not authorized to access this resource.");
+		}
+
 		// Every login generates a new unique token ID.
 		String tokenId = UUID.randomUUID().toString();
 
@@ -549,10 +592,7 @@ public class SchemeServiceImpl implements SchemeService {
 
 		OffsetDateTime expiresAtDB = expiresAt.atOffset(ZoneOffset.UTC);
 
-		UserDetails userDetails = User.withUsername(email).password(user.getPasswordHash())
-				.authorities("ROLE_" + roleCode).build();
-
-		String token = jwtService.generateToken(userDetails, tokenId);
+		String token = jwtService.generateToken(email, roleCode, tokenId);
 
 		// This overwrites the previous browser's active token.
 		int updated = userAccountRepository.updateActiveSession(userId, tokenId, expiresAtDB);
@@ -627,7 +667,7 @@ public class SchemeServiceImpl implements SchemeService {
 		passwordResetRepository.save(reset);
 
 		// Send OTP through email
-		emailService.sendOtpEmail(email, otp);
+		pariveshEmailService.sendOtpEmail(email, otp);
 	}
 
 	@Override

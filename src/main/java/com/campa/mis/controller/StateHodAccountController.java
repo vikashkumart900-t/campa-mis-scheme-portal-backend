@@ -5,12 +5,19 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
 import com.campa.mis.dto.request.BulkStateHodEmailRequest;
 import com.campa.mis.dto.request.StateHodRegistrationRequest;
 import com.campa.mis.dto.response.BulkStateHodEmailResponse;
 import com.campa.mis.dto.response.StateHodRegistrationResponse;
 import com.campa.mis.service.StateHodAccountService;
+
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -46,7 +53,7 @@ public class StateHodAccountController {
 	@GetMapping("/hod-status/{schemeId}")
 	public ResponseEntity<List<StateHodRegistrationResponse>> getStateHodStatus(@PathVariable Long schemeId) {
 
-		List<StateHodRegistrationResponse> response = stateHodAccountService.getStateHodStatus(schemeId);
+		List<StateHodRegistrationResponse> response =this.stateHodAccountService.getStateHodStatus(schemeId);
 
 		return ResponseEntity.ok(response);
 	}

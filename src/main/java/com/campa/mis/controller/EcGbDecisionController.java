@@ -52,29 +52,18 @@ public class EcGbDecisionController {
 
 	) {
 
-		EcGbDecisionRequest request = objectMapper.readValue(jsonRequest, EcGbDecisionRequest.class);
+		EcGbDecisionRequest request = this.objectMapper.readValue(jsonRequest, EcGbDecisionRequest.class);
 
 		// Validate nested DTOs
-		Set<ConstraintViolation<EcGbDecisionRequest>> violations = validator.validate(request);
+		Set<ConstraintViolation<EcGbDecisionRequest>> violations = this.validator.validate(request);
 
 		if (!violations.isEmpty()) {
 			throw new ConstraintViolationException(violations);
 		}
 
-		return ResponseEntity.ok(decisionService.saveEcGbDecision(schemeId, request, ecMinutesFile, gbMinutesFile));
+		return ResponseEntity
+				.ok(this.decisionService.saveEcGbDecision(schemeId, request, ecMinutesFile, gbMinutesFile));
 	}
-
-	// ================= EC DECISION =================
-
-//	@PostMapping(value = "/ec-decision/{schemeId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-//	public ResponseEntity<EcDecisionResponse> saveEcDecision(@PathVariable Long schemeId,
-//			@Valid @RequestPart("request") String jsonRequest,
-//			@RequestPart(value = "minutesFile", required = false) MultipartFile minutesFile) {
-//
-//		EcDecisionRequest request = objectMapper.readValue(jsonRequest, EcDecisionRequest.class);
-//
-//		return ResponseEntity.ok(decisionService.saveEcDecision(schemeId, request, minutesFile));
-//	}
 
 	@GetMapping("/ec-decision/{schemeId}")
 	public ResponseEntity<EcDecisionResponse> getEcDecision(@PathVariable Long schemeId) {
@@ -94,18 +83,6 @@ public class EcGbDecisionController {
 		return ResponseEntity.ok().headers(headers).body(file);
 	}
 
-	// ================= GB DECISION =================
-
-//	@PostMapping(value = "/gb-decision/{schemeId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-//	public ResponseEntity<GbDecisionResponse> saveGbDecision(@PathVariable Long schemeId,
-//			@Valid @RequestPart("request") String jsonRequest,
-//			@RequestPart(value = "minutesFile", required = false) MultipartFile minutesFile) {
-//
-//		GbDecisionRequest request = objectMapper.readValue(jsonRequest, GbDecisionRequest.class);
-//
-//		return ResponseEntity.ok(decisionService.saveGbDecision(schemeId, request, minutesFile));
-//	}
-
 	@GetMapping("/gb-decision/{schemeId}")
 	public ResponseEntity<GbDecisionResponse> getGbDecision(@PathVariable Long schemeId) {
 
@@ -123,5 +100,29 @@ public class EcGbDecisionController {
 
 		return ResponseEntity.ok().headers(headers).body(file);
 	}
+
+	// ================= GB DECISION =================
+
+//	@PostMapping(value = "/gb-decision/{schemeId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+//	public ResponseEntity<GbDecisionResponse> saveGbDecision(@PathVariable Long schemeId,
+//			@Valid @RequestPart("request") String jsonRequest,
+//			@RequestPart(value = "minutesFile", required = false) MultipartFile minutesFile) {
+
+//		GbDecisionRequest request = objectMapper.readValue(jsonRequest, GbDecisionRequest.class);
+
+//		return ResponseEntity.ok(decisionService.saveGbDecision(schemeId, request, minutesFile));
+//	}
+
+	// ================= EC DECISION =================
+
+//		@PostMapping(value = "/ec-decision/{schemeId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+//		public ResponseEntity<EcDecisionResponse> saveEcDecision(@PathVariable Long schemeId,
+//				@Valid @RequestPart("request") String jsonRequest,
+//				@RequestPart(value = "minutesFile", required = false) MultipartFile minutesFile) {
+
+//			EcDecisionRequest request = objectMapper.readValue(jsonRequest, EcDecisionRequest.class);
+
+//			return ResponseEntity.ok(decisionService.saveEcDecision(schemeId, request, minutesFile));
+//		}
 
 }

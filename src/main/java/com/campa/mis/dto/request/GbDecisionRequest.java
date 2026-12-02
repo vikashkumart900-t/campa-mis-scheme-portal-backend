@@ -1,5 +1,6 @@
 package com.campa.mis.dto.request;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -28,10 +29,9 @@ public record GbDecisionRequest(
     @NotBlank
     @Size(max = 1000)
     String gbRemarks,
-//
-//    @NotBlank
-//    @Pattern(regexp = "PENDING|COMPLETED")
-//    String decisionStatus,
+
+    BigDecimal stateApprovedAmount,
+    BigDecimal centralApprovedAmount,
 
     @NotNull
     @Valid

@@ -17,19 +17,21 @@ import com.campa.mis.dto.request.ForgotPasswordRequest;
 import com.campa.mis.dto.request.LoginRequestDTO;
 import com.campa.mis.dto.request.RegistrationRequestDTO;
 import com.campa.mis.dto.request.ResetPasswordRequest;
+import com.campa.mis.dto.request.StateHodLoginRequest;
 import com.campa.mis.dto.request.VerifyOtpRequest;
 import com.campa.mis.dto.response.ApiResponse;
 import com.campa.mis.dto.response.LoginResponse;
 import com.campa.mis.dto.response.PasswordResetResponse;
 import com.campa.mis.dto.response.ProgramOrganizationsResponseDTO;
 import com.campa.mis.dto.response.SchemeDetailsResponse;
+import com.campa.mis.dto.response.StateHodLoginResponse;
 import com.campa.mis.entity.DistrictEntity;
 import com.campa.mis.entity.SchemeEntity;
 import com.campa.mis.entity.StateEntity;
 import com.campa.mis.entity.UserAccountEntity;
 import com.campa.mis.entity.UserRoleEntity;
-import com.campa.mis.security.JwtService;
 import com.campa.mis.service.SchemeService;
+import com.campa.mis.service.StateHodAccountService;
 
 import jakarta.validation.Valid;
 
@@ -38,8 +40,11 @@ import jakarta.validation.Valid;
 public class SchemeController {
 
 	private final SchemeService schemeService;
-	public SchemeController(SchemeService schemeService, JwtService jwtService) {
+	private final StateHodAccountService stateHodAccountService;
+
+	public SchemeController(SchemeService schemeService, StateHodAccountService accountService) {
 		this.schemeService = schemeService;
+		this.stateHodAccountService = accountService;
 	}
 
 	// Dropdown data
@@ -79,6 +84,12 @@ public class SchemeController {
 	public ResponseEntity<LoginResponse> misLogin(@RequestBody LoginRequestDTO request) {
 
 		return ResponseEntity.ok(this.schemeService.misLogin(request));
+	}
+
+	@PostMapping("/login-stateHod")
+	public ResponseEntity<StateHodLoginResponse> loginStateHod(@Valid @RequestBody StateHodLoginRequest request) {
+
+		return ResponseEntity.ok(this.stateHodAccountService.loginStateHod(request));
 	}
 
 	@GetMapping("/{schemeId}/details")

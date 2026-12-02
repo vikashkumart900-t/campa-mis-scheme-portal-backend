@@ -1,6 +1,8 @@
 package com.campa.mis.security;
 
 import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
 
 import javax.crypto.SecretKey;
 
@@ -27,15 +29,26 @@ public class JwtService {
 		return Keys.hmacShaKeyFor(keyBytes);
 	}
 
-	public String generateToken(UserDetails userDetails, String tokenId) {
+//	public String generateToken(UserDetails userDetails, String tokenId) {
+//
+//		Date issuedAt = new Date();
+//
+//		Date expiration = new Date(issuedAt.getTime() + expirationTime);
+//
+//		return Jwts.builder().id(tokenId) // JWT ID (jti)
+//				.subject(userDetails.getUsername()).issuedAt(issuedAt).expiration(expiration).signWith(getSigningKey())
+//				.compact();
+//	}
 
-		Date issuedAt = new Date();
+	public String generateToken(String email, String roleCode, String tokenId) {
 
-		Date expiration = new Date(issuedAt.getTime() + expirationTime);
+		Map<String, Object> claims = new HashMap<>();
 
-		return Jwts.builder().id(tokenId) // JWT ID (jti)
-				.subject(userDetails.getUsername()).issuedAt(issuedAt).expiration(expiration).signWith(getSigningKey())
-				.compact();
+		claims.put("role", "ROLE_" + roleCode);
+		claims.put("jti", tokenId);
+
+		return Jwts.builder().claims(claims).subject(email).issuedAt(new Date())
+				.expiration(new Date(System.currentTimeMillis() + expirationTime)).signWith(getSigningKey()).compact();
 	}
 
 	public String extractUsername(String token) {
