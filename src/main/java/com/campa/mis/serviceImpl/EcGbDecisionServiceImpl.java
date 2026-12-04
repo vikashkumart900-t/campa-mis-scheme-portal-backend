@@ -349,23 +349,28 @@ public class EcGbDecisionServiceImpl implements EcGbDecisionService {
 	@Transactional(readOnly = true)
 	public GbDecisionResponse getGbDecision(Long schemeId) {
 
-		SchemeRoleStatusEntity schemeRoleStatusEntity = schemeRoleStatusRepository.findBySchemeId(schemeId)
+		SchemeRoleStatusEntity schemeRoleStatusEntity = this.schemeRoleStatusRepository.findBySchemeId(schemeId)
 				.orElse(null);
 
 		LocalDateTime campaUpdatedAt = schemeRoleStatusEntity != null ? schemeRoleStatusEntity.getCampaUpdatedAt()
 				: null;
 
-		Optional<SchemeEntity> schemeEntity = schemeRepository.findById(schemeId);
+		Optional<SchemeEntity> schemeEntity = this.schemeRepository.findById(schemeId);
 
 		String schemeName = schemeEntity.map(SchemeEntity::getSchemeName).orElse(null);
 
 		String proposalId = "PROP/" + LocalDate.now().getYear() + "/" + schemeId;
 
-		GbDecisionEntity entity = gbRepository.findBySchemeId(schemeId)
+		GbDecisionEntity entity = this.gbRepository.findBySchemeId(schemeId)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
 						"GB decision not found for scheme ID: " + schemeId));
 
-		List<GbStateDecisionEntity> states = gbStateRepository.findByGbDecisionId(entity.getGbDecisionId());
+		// List<GbStateDecisionEntity> states =
+		// this.gbStateRepository.findByGbDecisionId(entity.getGbDecisionId());
+
+		List<GbStateDecisionEntity> states = this.gbStateRepository.findByGbDecisionId(entity.getGbDecisionId())
+				.stream().filter(state -> Boolean.TRUE.equals(state.getIsSelectedForStateApo()))
+				.filter(state -> "APPROVED".equalsIgnoreCase(state.getStateGbDecision())).toList();
 
 		return mapGbResponse(entity, states, campaUpdatedAt, schemeName, proposalId);
 	}

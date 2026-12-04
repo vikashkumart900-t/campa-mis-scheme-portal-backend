@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
 import com.campa.mis.dto.request.PariveshEmailRequest;
-import com.campa.mis.entity.StateHodAccountEntity;
+import com.campa.mis.entity.UserAccountEntity;
 import com.campa.mis.service.PariveshEmailService;
 
 import lombok.RequiredArgsConstructor;
@@ -166,7 +166,7 @@ public class PariveshEmailServiceImpl implements PariveshEmailService {
 	}
 
 	@Override
-	public void sendStateHodNotification(StateHodAccountEntity account, String schemeName) {
+	public void sendStateHodNotification(UserAccountEntity account, String schemeName) {
 
 		String subject = "CAMPA MIS - Scheme Notification";
 
@@ -209,7 +209,7 @@ public class PariveshEmailServiceImpl implements PariveshEmailService {
 				    </p>
 				</body>
 				</html>
-				""".formatted(account.getName(), account.getEmail(), schemeName);
+				""".formatted(account.getFullName(), account.getEmail(), schemeName);
 
 		PariveshEmailRequest request = new PariveshEmailRequest(account.getEmail(), subject, content);
 

@@ -1,7 +1,7 @@
 package com.campa.mis.service;
 
 import com.campa.mis.dto.request.PariveshEmailRequest;
-import com.campa.mis.entity.StateHodAccountEntity;
+import com.campa.mis.entity.UserAccountEntity;
 
 public interface PariveshEmailService {
 
@@ -13,8 +13,8 @@ public interface PariveshEmailService {
 
 	void sendStateHodRegistrationEmail(String to, String name, String password);
 
-	void sendStateHodNotification(StateHodAccountEntity account, String schemeName);
-
 	void sendLoginAprroval(String username);
+
+	void sendStateHodNotification(UserAccountEntity account, String schemeName);
 
 }

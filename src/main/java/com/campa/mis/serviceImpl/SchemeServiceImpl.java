@@ -44,6 +44,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import com.campa.mis.dto.request.LoginRequestDTO;
 import com.campa.mis.dto.request.NodalOfficerRegistrationRequestDTO;
+import com.campa.mis.dto.request.PariveshRoleDetails;
 import com.campa.mis.dto.request.ProposalListingProjectionResponse;
 import com.campa.mis.dto.request.RegistrationRequestDTO;
 import com.campa.mis.dto.request.ResetPasswordRequest;
@@ -78,6 +79,7 @@ import com.campa.mis.repo.UserAccountRepository;
 import com.campa.mis.repo.UserRoleRepository;
 import com.campa.mis.security.JwtService;
 import com.campa.mis.service.SchemeService;
+import com.campa.mis.util.StateHodAsyncEmailService;
 
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
@@ -117,6 +119,7 @@ public class SchemeServiceImpl implements SchemeService {
 	private final JwtService jwtService;
 	private final PasswordResetRequestRepository passwordResetRepository;
 	private final PariveshEmailServiceImpl pariveshEmailService;
+	private final StateHodAsyncEmailService stateHodAsyncEmailService;
 
 	// 1. Organizations, states, program divisions and sub-agencies
 	@Override
@@ -337,11 +340,10 @@ public class SchemeServiceImpl implements SchemeService {
 				throw new BadCredentialsException("Invalid PARIVESH login response.");
 			}
 
-			// 3. Extract CAMPA role code from PARIVESH response
-			String roleCode = extractCampaRoleCode(data);
+			PariveshRoleDetails roleDetails = extractPariveshRoleDetails(data);
 
 			// 4. Fetch role ID and create/update CAMPA user
-			UserAccountProjection user = getOrCreateCampaUser(request, roleCode, data.path("name").asText(""));
+			UserAccountProjection user = saveUpdateCampaUserDfo(request, roleDetails, data.path("name").asText(""));
 
 			// 5. Generate CAMPA JWT
 			String accessToken = generateCampaAccessToken(user);
@@ -372,32 +374,44 @@ public class SchemeServiceImpl implements SchemeService {
 		}
 	}
 
-	private String extractCampaRoleCode(JsonNode data) {
+	private PariveshRoleDetails extractPariveshRoleDetails(JsonNode data) {
 
-		JsonNode roles = data.path("roleNameAbbreviationDtos");
+		JsonNode roleDtos = data.path("roleNameAbbreviationDtos");
 
-		if (!roles.isArray()) {
-			throw new AccessDeniedException("PARIVESH role information not found.");
+		if (!roleDtos.isArray()) {
+			throw new BadCredentialsException("Role details not found in PARIVESH response.");
 		}
 
-		for (JsonNode role : roles) {
+		for (JsonNode role : roleDtos) {
 
 			String roleCode = role.path("roleAbbreviation").asText("");
 
-			if ("NATIONAL_CAMPA".equalsIgnoreCase(roleCode) || "FC_DFO".equalsIgnoreCase(roleCode)) {
+			if ("FC_DFO".equals(roleCode)) {
 
-				return roleCode.toUpperCase(Locale.ROOT);
+				long officeId = role.path("officeId").asLong(0);
+
+				if (officeId <= 0) {
+					throw new BadCredentialsException("Invalid DFO office ID.");
+				}
+
+				return new PariveshRoleDetails(roleCode, officeId);
+			}
+
+			if ("NATIONAL_CAMPA".equals(roleCode)) {
+
+				return new PariveshRoleDetails(roleCode, null);
 			}
 		}
 
-		throw new AccessDeniedException("You are not authorized to access this resource.");
+		throw new BadCredentialsException("FC_DFO role not found in PARIVESH response.");
 	}
 
-	private UserAccountProjection getOrCreateCampaUser(LoginRequestDTO request, String roleCode, String fullName) {
+	private UserAccountProjection saveUpdateCampaUserDfo(LoginRequestDTO request,
+			PariveshRoleDetails pariveshRoleDetails, String fullName) {
 
 		// Fetch internal CAMPA role_id
-		Long roleId = userRoleRepository.findRoleIdByRoleCode(roleCode)
-				.orElseThrow(() -> new IllegalStateException("Role not found: " + roleCode));
+		Long roleId = userRoleRepository.findRoleIdByRoleCode(pariveshRoleDetails.roleCode())
+				.orElseThrow(() -> new IllegalStateException("Role not found: " + pariveshRoleDetails.roleCode()));
 
 		// Find existing user
 		UserAccountEntity account = userAccountRepository.findByEmailIgnoreCase(request.username())
@@ -408,6 +422,7 @@ public class SchemeServiceImpl implements SchemeService {
 		account.setEmail(request.username());
 		account.setRoleId(roleId);
 		account.setPasswordHash(passwordEncoder.encode(request.password()));
+		account.setOfficeId(pariveshRoleDetails.officeId());
 
 		if (fullName != null && !fullName.isBlank()) {
 			account.setFullName(fullName);
@@ -486,78 +501,223 @@ public class SchemeServiceImpl implements SchemeService {
 		return programDivisionRepository.getAllDivisionOrganizations();
 	}
 
+//	@Override
+//	@Transactional
+//	public UserAccountEntity register(RegistrationRequestDTO request) {
+//
+//		if (request.fullName() == null || request.email() == null || request.mobile() == null
+//				|| request.password() == null) {
+//			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name, email, mobile and password are required");
+//		}
+//
+//		String email = request.email().trim().toLowerCase(Locale.ROOT);
+//
+//		if (userAccountRepository.existsByEmailIgnoreCase(email)) {
+//			throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already registered");
+//		}
+//
+//		// Resolve role from the database, not from a trusted client-supplied ID.
+//		String roleCode = request.roleCode();
+//
+//		if (roleCode == null || roleCode.isBlank()) {
+//			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Role is required");
+//		}
+//
+//		if (!roleCode.equals("IA") && !roleCode.equals("PD") && !roleCode.equals("HOD")) {
+//			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only IA ,HOD and PD registration is supported");
+//		}
+//
+//		var role = userRoleRepository.findByRoleCode(roleCode)
+//				.orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role: " + roleCode));
+//
+//		if (roleCode.equalsIgnoreCase("IA") || roleCode.equalsIgnoreCase("HOD")) {
+//
+//			// IA OR HOD registration
+//			if (request.organizationId() == null && request.programDivisionId() == null) {
+//				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+//						"OrganizationID and Program-Division ID is required for IA/HOD registration");
+//			}
+//
+//		} else if (roleCode.equalsIgnoreCase("PD")) {
+//
+//			// PD registration
+//			if (request.programDivisionId() == null) {
+//				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+//						"Programme-Division ID is required for PD registration");
+//			}
+//
+//		}
+//
+//		UserAccountEntity account = new UserAccountEntity();
+//
+//		account.setRoleId(role.getRoleId());
+//		account.setOrganizationId(request.organizationId());
+//		account.setProgramDivisionId(request.programDivisionId());
+//
+//		account.setFullName(request.fullName().trim());
+//		account.setEmail(email);
+//		account.setMobile(request.mobile().trim());
+//		account.setDesignation(request.designation());
+//		account.setSchemeId(request.schemeId());
+//
+//		// The incoming value must be the raw password, never an existing hash.
+//		account.setPasswordHash(passwordEncoder.encode(request.password()));
+//		account.setAccountStatus("INACTIVE");
+//
+//		// Save account
+//		UserAccountEntity savedAccount = userAccountRepository.save(account);
+//
+//		// savedAccount.getFullName(), request.password());
+//		pariveshEmailService.sendRegistrationEmail(savedAccount.getEmail(), savedAccount.getFullName(),
+//				request.password());
+//
+//		return savedAccount;
+//
+//	}
+
 	@Override
 	@Transactional
 	public UserAccountEntity register(RegistrationRequestDTO request) {
 
-		if (request.fullName() == null || request.email() == null || request.mobile() == null
-				|| request.password() == null) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name, email, mobile and password are required");
-		}
-
 		String email = request.email().trim().toLowerCase(Locale.ROOT);
 
-		if (userAccountRepository.existsByEmailIgnoreCase(email)) {
+		if (userAccountRepository.existsByEmailIgnoreCase(email) && !request.roleCode().equalsIgnoreCase("STATE_HOD")) {
 			throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already registered");
 		}
 
-		// Resolve role from the database, not from a trusted client-supplied ID.
 		String roleCode = request.roleCode();
 
 		if (roleCode == null || roleCode.isBlank()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Role is required");
 		}
 
-		if (!roleCode.equals("IA") && !roleCode.equals("PD") && !roleCode.equals("HOD")) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only IA ,HOD and PD registration is supported");
+		if (!List.of("IA", "PD", "HOD", "STATE_HOD").contains(roleCode.toUpperCase(Locale.ROOT))) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported registration role");
 		}
 
 		var role = userRoleRepository.findByRoleCode(roleCode)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role: " + roleCode));
 
-		if (roleCode.equalsIgnoreCase("IA") || roleCode.equalsIgnoreCase("HOD")) {
+		if (roleCode.equals("IA") || roleCode.equals("HOD")) {
 
-			// IA OR HOD registration
 			if (request.organizationId() == null && request.programDivisionId() == null) {
 				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 						"OrganizationID and Program-Division ID is required for IA/HOD registration");
 			}
 
-		} else if (roleCode.equalsIgnoreCase("PD")) {
+		} else if (roleCode.equals("PD")) {
 
-			// PD registration
 			if (request.programDivisionId() == null) {
 				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 						"Programme-Division ID is required for PD registration");
 			}
 
+		} else if (roleCode.equals("STATE_HOD")) {
+
+			if (request.schemeId() == null) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+						"Scheme ID is required for STATE_HOD registration");
+			}
+
+			if (request.stateCode() == null || request.stateCode().isBlank()) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+						"State code is required for STATE_HOD registration");
+			}
+
 		}
 
-		UserAccountEntity account = new UserAccountEntity();
+		UserAccountEntity account = null;
 
-		account.setRoleId(role.getRoleId());
-		account.setOrganizationId(request.organizationId());
-		account.setProgramDivisionId(request.programDivisionId());
+		if (roleCode.equals("STATE_HOD")) {
 
-		account.setFullName(request.fullName().trim());
-		account.setEmail(email);
-		account.setMobile(request.mobile().trim());
-		account.setDesignation(request.designation());
-		account.setSchemeId(request.schemeId());
+			Optional<UserAccountEntity> existingAccount = userAccountRepository.findByEmailIgnoreCase(email);
 
-		// The incoming value must be the raw password, never an existing hash.
-		account.setPasswordHash(passwordEncoder.encode(request.password()));
-		account.setAccountStatus("INACTIVE");
+			if (existingAccount.isEmpty()) {
 
-		// Save account
+				// FIRST TIME: Only roleCode and email allowed
+				if (request.fullName() != null || request.designation() != null || request.mobile() != null
+						|| request.password() != null || request.stateFund() != null || request.organizationId() != null
+						|| request.programDivisionId() != null) {
+
+					throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+							"First registration accepts only roleCode and email");
+				}
+
+				account = new UserAccountEntity();
+				account.setRoleId(role.getRoleId());
+				account.setEmail(email);
+				account.setSchemeId(request.schemeId());
+				account.setStateCode(request.stateCode().trim());
+				account.setAccountStatus("INACTIVE");
+				account.setPasswordHash(
+						roleCode.equals("STATE_HOD") ? passwordEncoder.encode(UUID.randomUUID().toString()) : null);
+
+			} else {
+
+				// SECOND TIME: Update existing account
+				account = existingAccount.get();
+
+				if (!account.getRoleId().equals(role.getRoleId())) {
+					throw new ResponseStatusException(HttpStatus.CONFLICT,
+							"Email is already registered with another role");
+				}
+
+				if (request.fullName() == null || request.fullName().isBlank() || request.password() == null
+						|| request.password().isBlank() || request.mobile() == null || request.mobile().isBlank()
+						|| request.designation() == null || request.designation().isBlank()
+						|| request.schemeId() == null || request.stateCode() == null || request.stateCode().isBlank()) {
+
+					throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+							"Please provide all required STATE_HOD details");
+				}
+
+				account.setFullName(request.fullName().trim());
+				account.setMobile(request.mobile().trim());
+				account.setDesignation(request.designation());
+				account.setSchemeId(request.schemeId());
+				account.setStateCode(request.stateCode().trim());
+				account.setStateFund(request.stateFund());
+				account.setPasswordHash(passwordEncoder.encode(request.password()));
+
+				account.setOrganizationId(request.organizationId());
+				account.setProgramDivisionId(request.programDivisionId());
+				account.setAccountStatus("ACTIVE");
+			}
+
+		} else {
+
+			if (request.fullName() == null || request.email() == null || request.mobile() == null
+					|| request.password() == null) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+						"Name, email, mobile and password are required");
+			}
+
+			account = new UserAccountEntity();
+
+			account.setRoleId(role.getRoleId());
+			account.setOrganizationId(request.organizationId());
+			account.setProgramDivisionId(request.programDivisionId());
+			account.setFullName(request.fullName().trim());
+			account.setEmail(email);
+			account.setMobile(request.mobile().trim());
+			account.setDesignation(request.designation());
+			account.setSchemeId(request.schemeId());
+			account.setPasswordHash(passwordEncoder.encode(request.password()));
+			account.setAccountStatus("INACTIVE");
+		}
+
 		UserAccountEntity savedAccount = userAccountRepository.save(account);
 
-		// savedAccount.getFullName(), request.password());
-		pariveshEmailService.sendRegistrationEmail(savedAccount.getEmail(), savedAccount.getFullName(),
-				request.password());
+		// Send email asynchronously only for STATE_HOD
+		if (roleCode.equals("STATE_HOD")) {
+			this.stateHodAsyncEmailService.sendRegistrationEmail(savedAccount.getEmail(), savedAccount.getFullName(),
+					request.password());
+		} else {
+			pariveshEmailService.sendRegistrationEmail(savedAccount.getEmail(), savedAccount.getFullName(),
+					request.password());
+		}
 
 		return savedAccount;
-
 	}
 
 	@Override
@@ -580,7 +740,8 @@ public class SchemeServiceImpl implements SchemeService {
 		Long userId = user.getUserId();
 		String roleCode = user.getRoleCode();
 
-		if (!"IA".equalsIgnoreCase(roleCode) && !"PD".equalsIgnoreCase(roleCode) && !"HOD".equalsIgnoreCase(roleCode)) {
+		if (!"IA".equalsIgnoreCase(roleCode) && !"PD".equalsIgnoreCase(roleCode) && !"HOD".equalsIgnoreCase(roleCode)
+				&& !"STATE_HOD".equalsIgnoreCase(roleCode)) {
 
 			throw new AccessDeniedException("You are not authorized to access this resource.");
 		}

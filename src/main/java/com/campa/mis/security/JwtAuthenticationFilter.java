@@ -1,11 +1,18 @@
 package com.campa.mis.security;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
+
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -14,10 +21,13 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+
 import com.campa.mis.repo.UserAccountRepository;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+	private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
 	private final JwtService jwtService;
 	private final UserDetailsService userDetailsService;
@@ -25,6 +35,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
 	public JwtAuthenticationFilter(JwtService jwtService, UserDetailsService userDetailsService,
 			UserAccountRepository userAccountRepository) {
+
 		this.jwtService = jwtService;
 		this.userDetailsService = userDetailsService;
 		this.userAccountRepository = userAccountRepository;
@@ -46,30 +57,64 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 		try {
 
 			String email = jwtService.extractUsername(jwt);
+			String role = jwtService.extractRole(jwt);
+			String tokenId = jwtService.extractTokenId(jwt);
 
-			if (email == null) {
+			if (email == null || role == null || tokenId == null) {
 				unauthorized(response, "INVALID_TOKEN", "Invalid authentication token.");
 				return;
 			}
 
 			if (SecurityContextHolder.getContext().getAuthentication() == null) {
 
+				// All users authenticate through user_accounts
 				UserDetails userDetails = userDetailsService.loadUserByUsername(email);
 
+				// Validate JWT
 				if (!jwtService.isTokenValid(jwt, userDetails)) {
 					unauthorized(response, "INVALID_TOKEN", "Your authentication token is invalid or expired.");
 					return;
 				}
 
-				// Compare JWT jti with the latest database token ID.
-				String tokenId = jwtService.extractTokenId(jwt);
+				// Validate role against database authorities
+				boolean roleMatched = userDetails.getAuthorities().stream().anyMatch(authority -> authority
+						.getAuthority().equalsIgnoreCase(role.startsWith("ROLE_") ? role : "ROLE_" + role));
 
+				if (!roleMatched) {
+					unauthorized(response, "INVALID_ROLE", "Token role does not match user account role.");
+					return;
+				}
+
+				// Validate active token ID from user_accounts
 				Optional<String> activeToken = userAccountRepository.findActiveTokenIdByEmail(email);
 
-				if (activeToken.isEmpty() || activeToken.get() == null || !activeToken.get().equals(tokenId)) {
+				if (activeToken.isEmpty() || !tokenId.equals(activeToken.get())) {
 
 					unauthorized(response, "SESSION_REPLACED",
 							"Your account was logged in from another browser or device.");
+					return;
+				}
+
+				// Validate database session expiry
+				Optional<Instant> sessionExpiry = userAccountRepository.findSessionExpiresAtByEmail(email);
+
+				Instant now = Instant.now();
+
+				if (sessionExpiry.isEmpty()) {
+					log.error("Session expiry not found for email: {}", email);
+					unauthorized(response, "TOKEN_EXPIRED", "Your session has expired. Please log in again.");
+					return;
+				}
+
+				Instant expiry = sessionExpiry.get();
+
+				log.info("Email: {}", email);
+				log.info("Expiry: {}", expiry);
+				log.info("Current time: {}", now);
+				log.info("Session valid: {}", expiry.isAfter(now));
+
+				if (!expiry.isAfter(now)) {
+					unauthorized(response, "TOKEN_EXPIRED", "Your session has expired. Please log in again.");
 					return;
 				}
 
@@ -89,11 +134,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
 		} catch (io.jsonwebtoken.JwtException | IllegalArgumentException ex) {
 
+			log.error("JWT validation error", ex);
+
 			unauthorized(response, "INVALID_TOKEN", "Invalid authentication token.");
 
 		} catch (Exception ex) {
 
-			SecurityContextHolder.clearContext();
+			log.error("Authentication filter failed for request: {}", request.getRequestURI(), ex);
+
 			unauthorized(response, "AUTHENTICATION_FAILED", "Authentication failed.");
 		}
 	}

@@ -33,6 +33,9 @@ public class ApoComponentEntity {
 	@Column(name = "updated_at")
 	private LocalDateTime updatedAt;
 
+	@Column(name = "office_id")
+	private Long officeId;
+
 	@PrePersist
 	protected void onCreate() {
 		createdAt = LocalDateTime.now();

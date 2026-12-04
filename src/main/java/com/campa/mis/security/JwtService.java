@@ -29,17 +29,6 @@ public class JwtService {
 		return Keys.hmacShaKeyFor(keyBytes);
 	}
 
-//	public String generateToken(UserDetails userDetails, String tokenId) {
-//
-//		Date issuedAt = new Date();
-//
-//		Date expiration = new Date(issuedAt.getTime() + expirationTime);
-//
-//		return Jwts.builder().id(tokenId) // JWT ID (jti)
-//				.subject(userDetails.getUsername()).issuedAt(issuedAt).expiration(expiration).signWith(getSigningKey())
-//				.compact();
-//	}
-
 	public String generateToken(String email, String roleCode, String tokenId) {
 
 		Map<String, Object> claims = new HashMap<>();
@@ -76,5 +65,9 @@ public class JwtService {
 	private Claims extractAllClaims(String token) {
 
 		return Jwts.parser().verifyWith(getSigningKey()).build().parseSignedClaims(token).getPayload();
+	}
+
+	public String extractRole(String token) {
+		return extractAllClaims(token).get("role", String.class);
 	}
 }

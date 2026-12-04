@@ -3,7 +3,7 @@ package com.campa.mis.util;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
-import com.campa.mis.entity.StateHodAccountEntity;
+import com.campa.mis.entity.UserAccountEntity;
 import com.campa.mis.service.PariveshEmailService;
 
 import lombok.RequiredArgsConstructor;
@@ -24,9 +24,9 @@ public class StateHodAsyncEmailService {
 			System.err.println("State HOD email failed: " + ex.getMessage());
 		}
 	}
-	
+
 	@Async("stateHodEmailNotifyExecutor")
-	public void sendStateHodNotification(StateHodAccountEntity account, String schemeName) {
+	public void sendStateHodNotification(UserAccountEntity account, String schemeName) {
 		try {
 			pariveshEmailService.sendStateHodNotification(account, schemeName);
 		} catch (Exception ex) {

@@ -1,7 +1,8 @@
 package com.campa.mis.controller;
 
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -12,6 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.campa.mis.dto.request.ApoSaveRequest;
 import com.campa.mis.dto.response.ApoGetResponse;
 import com.campa.mis.dto.response.ApoSaveResponse;
+import com.campa.mis.dto.response.StateApoSummaryResponse;
+import com.campa.mis.service.ApoPdfService;
 import com.campa.mis.service.ApoService;
 
 import jakarta.validation.Valid;
@@ -23,6 +26,7 @@ import lombok.RequiredArgsConstructor;
 public class ApoController {
 
 	private final ApoService apoService;
+	private final ApoPdfService apoPdfService;
 
 	// CREATE / UPDATE APO
 	@PostMapping("/state-apo/{schemeId}")
@@ -35,7 +39,7 @@ public class ApoController {
 	}
 
 	// GET COMPLETE APO BY SCHEME ID
-	@GetMapping("/state-apo/{schemeId}")
+	@GetMapping("/fetch-state-apo/{schemeId}")
 	public ResponseEntity<ApoGetResponse> getApo(@PathVariable Long schemeId) {
 
 		ApoGetResponse response = this.apoService.getApo(schemeId);
@@ -43,12 +47,30 @@ public class ApoController {
 		return ResponseEntity.ok(response);
 	}
 
-	// DELETE APO
-	@DeleteMapping("/state-apo/{schemeId}")
-	public ResponseEntity<String> deleteApo(@PathVariable Long schemeId) {
+	@GetMapping("/fetch-dfo-apo-listing/{schemeId}")
+	public ResponseEntity<StateApoSummaryResponse> getDfoApoListing(@PathVariable Long schemeId) {
 
-		this.apoService.deleteApo(schemeId);
+		StateApoSummaryResponse response = this.apoService.getDfoApoListing(schemeId);
 
-		return ResponseEntity.ok("APO deleted successfully.");
+		return ResponseEntity.ok(response);
 	}
+
+	@GetMapping("/fetch-cwlw-listing/{schemeId}")
+	public ResponseEntity<StateApoSummaryResponse> getCwlwDfoApoListing(@PathVariable Long schemeId) {
+
+		StateApoSummaryResponse response = this.apoService.getCwlwApoListing(schemeId);
+
+		return ResponseEntity.ok(response);
+	}
+
+	@GetMapping("/apo-pdf/{schemeId}")
+	public ResponseEntity<byte[]> downloadApoPdf(@PathVariable Long schemeId) {
+
+		byte[] pdf = this.apoPdfService.generateApoPdf(schemeId);
+
+		return ResponseEntity.ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=APO_" + schemeId + ".pdf")
+				.contentType(MediaType.APPLICATION_PDF).body(pdf);
+	}
+
 }

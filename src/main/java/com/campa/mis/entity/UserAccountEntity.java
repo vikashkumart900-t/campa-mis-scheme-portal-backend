@@ -6,6 +6,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 @Entity
@@ -73,6 +74,15 @@ public class UserAccountEntity {
 
 	@Column(name = "scheme_id")
 	private Long schemeId;
+
+	@Column(name = "office_id")
+	private Long officeId;
+
+	@Column(name = "state_code", length = 255)
+	private String stateCode;
+
+	@Column(name = "state_fund", precision = 19, scale = 2)
+	private BigDecimal stateFund;
 
 	@PrePersist
 	protected void onCreate() {

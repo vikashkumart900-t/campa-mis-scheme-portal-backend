@@ -1,5 +1,6 @@
 package com.campa.mis.repo;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -84,4 +85,35 @@ public interface UserAccountRepository extends JpaRepository<UserAccountEntity, 
 
 	List<Object[]> getRoleStatusByRoleCode(@Param("roleCode") String roleCode);
 
+	@Query("""
+			    SELECT u.officeId
+			    FROM UserAccountEntity u
+			    WHERE LOWER(u.email) = LOWER(:email)
+			""")
+	Optional<Long> findOfficeIdByEmail(String email);
+
+	@Query(value = """
+			SELECT session_expires_at
+			FROM mis_scheme.user_accounts
+			WHERE LOWER(email) = LOWER(:email)
+			""", nativeQuery = true)
+	Optional<Instant> findSessionExpiresAtByEmail(@Param("email") String email);
+
+	boolean existsBySchemeIdAndStateCode(Long schemeId, String stateCode);
+
+	List<UserAccountEntity> findBySchemeIdAndStateCodeIn(Long schemeId, List<String> stateCodes);
+
+	List<UserAccountEntity> findBySchemeIdAndStateCode(Long schemeId, String stateCode);
+
+	@Query(value = """
+			SELECT ua.*
+			FROM mis_scheme.user_accounts ua
+			JOIN mis_scheme.user_roles ur
+			    ON ua.role_id = ur.role_id
+			WHERE ua.scheme_id = :schemeId
+			  AND ur.role_code = 'STATE_HOD'
+			""", nativeQuery = true)
+	List<UserAccountEntity> findStateHodAccountsBySchemeId(@Param("schemeId") Long schemeId);
+
+	List<UserAccountEntity> findBySchemeIdAndEmailIgnoreCase(Long schemeId, String email);
 }

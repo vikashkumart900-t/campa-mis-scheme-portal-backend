@@ -86,12 +86,6 @@ public class SchemeController {
 		return ResponseEntity.ok(this.schemeService.misLogin(request));
 	}
 
-	@PostMapping("/login-stateHod")
-	public ResponseEntity<StateHodLoginResponse> loginStateHod(@Valid @RequestBody StateHodLoginRequest request) {
-
-		return ResponseEntity.ok(this.stateHodAccountService.loginStateHod(request));
-	}
-
 	@GetMapping("/{schemeId}/details")
 	public ResponseEntity<SchemeDetailsResponse> getSchemeDetails(@PathVariable Long schemeId) {
 

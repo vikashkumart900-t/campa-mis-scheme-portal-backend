@@ -1,7 +1,11 @@
 
 package com.campa.mis.serviceImpl;
 
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -10,11 +14,24 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import com.campa.mis.dto.request.*;
+
+import com.campa.mis.dto.request.ApoActivityRequest;
+import com.campa.mis.dto.request.ApoComponentRequest;
+import com.campa.mis.dto.request.ApoSaveRequest;
+import com.campa.mis.dto.request.ApoSubActivityRequest;
+import com.campa.mis.dto.request.ApoTargetRequest;
+import com.campa.mis.dto.request.ApoYearRequest;
 import com.campa.mis.dto.response.ApoActivityResponse;
 import com.campa.mis.dto.response.ApoComponentResponse;
 import com.campa.mis.dto.response.ApoGetResponse;
@@ -22,9 +39,25 @@ import com.campa.mis.dto.response.ApoSaveResponse;
 import com.campa.mis.dto.response.ApoSubActivityResponse;
 import com.campa.mis.dto.response.ApoTargetResponse;
 import com.campa.mis.dto.response.ApoYearResponse;
-import com.campa.mis.entity.*;
-import com.campa.mis.repo.*;
+import com.campa.mis.dto.response.StateApoSummaryResponse;
+import com.campa.mis.entity.ApoActivityEntity;
+import com.campa.mis.entity.ApoComponentEntity;
+import com.campa.mis.entity.ApoSubActivityEntity;
+import com.campa.mis.entity.ApoYearEntity;
+import com.campa.mis.entity.ApoYearTargetEntity;
+import com.campa.mis.entity.SchemeEntity;
+import com.campa.mis.entity.UserAccountEntity;
+import com.campa.mis.repo.ApoActivityRepository;
+import com.campa.mis.repo.ApoComponentRepository;
+import com.campa.mis.repo.ApoSubActivityRepository;
+import com.campa.mis.repo.ApoYearRepository;
+import com.campa.mis.repo.ApoYearTargetRepository;
+import com.campa.mis.repo.SchemeRepository;
+import com.campa.mis.repo.UserAccountRepository;
 import com.campa.mis.service.ApoService;
+import com.campa.mis.service.CurrentUserService;
+
+import io.jsonwebtoken.io.IOException;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -36,64 +69,62 @@ public class ApoServiceImpl implements ApoService {
 	private final ApoSubActivityRepository subActivityRepository;
 	private final ApoYearRepository yearRepository;
 	private final ApoYearTargetRepository targetRepository;
+	private final SchemeRepository schemeRepository;
+	private final CurrentUserService currentUserService;
+	private final UserAccountRepository userAccountRepository;
 
-	// SAVE / UPDATE APO
 	@Override
 	@Transactional
 	public ApoSaveResponse saveApo(Long schemeId, ApoSaveRequest request) {
 
 		// STEP 1: Validate years
-
 		Map<Integer, String> yearLabels = new HashMap<>();
 
 		for (ApoYearRequest year : request.years()) {
 
-			if (yearLabels.putIfAbsent(year.yearNumber(), year.yearLabel()) != null) {
-
+			if (yearLabels.containsKey(year.yearNumber())) {
 				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 						"Duplicate year number: " + year.yearNumber());
 			}
+
+			yearLabels.put(year.yearNumber(), year.yearLabel());
 		}
 
-		// STEP 2: Delete old APO years and their targets
-
+		// STEP 2: Delete old APO years and targets
 		yearRepository.deleteBySchemeId(schemeId);
 		yearRepository.flush();
 
-		// STEP 3: Delete old components.
-		// Database ON DELETE CASCADE removes their activities,
-		// sub-activities and associated targets.
-
+		// STEP 3: Delete old components
 		componentRepository.deleteBySchemeId(schemeId);
 		componentRepository.flush();
 
-		// STEP 4: Save years
-
-		Map<Integer, Long> yearIdMap = new HashMap<>();
+		// STEP 4: Prepare and save all years
+		List<ApoYearEntity> years = new ArrayList<>();
 
 		for (ApoYearRequest yearRequest : request.years()) {
 
-			ApoYearEntity yearEntity = new ApoYearEntity();
+			ApoYearEntity year = new ApoYearEntity();
 
-			yearEntity.setSchemeId(schemeId);
-			yearEntity.setYearNumber(yearRequest.yearNumber());
-			yearEntity.setYearLabel(yearRequest.yearLabel());
+			year.setSchemeId(schemeId);
+			year.setYearNumber(yearRequest.yearNumber());
+			year.setYearLabel(yearRequest.yearLabel());
 
-			ApoYearEntity savedYear = yearRepository.save(yearEntity);
-
-			yearIdMap.put(savedYear.getYearNumber(), savedYear.getId());
+			years.add(year);
 		}
 
-		// STEP 5: Save components, activities and sub-activities
+		List<ApoYearEntity> savedYears = yearRepository.saveAll(years);
 
-		int totalComponents = 0;
-		int totalActivities = 0;
-		int totalSubActivities = 0;
-		int totalTargets = 0;
+		Map<Integer, Long> yearIdMap = new HashMap<>();
+
+		for (ApoYearEntity year : savedYears) {
+			yearIdMap.put(year.getYearNumber(), year.getId());
+		}
+
+		// STEP 5: Prepare all components
+		List<ApoComponentEntity> components = new ArrayList<>();
 
 		for (ApoComponentRequest componentRequest : request.components()) {
 
-			// SAVE COMPONENT
 			ApoComponentEntity component = new ApoComponentEntity();
 
 			component.setSchemeId(schemeId);
@@ -102,66 +133,108 @@ public class ApoServiceImpl implements ApoService {
 			component.setJustification(componentRequest.justification());
 			component.setDisplayOrder(orderOrDefault(componentRequest.displayOrder()));
 
-			ApoComponentEntity savedComponent = componentRepository.save(component);
+			components.add(component);
+		}
 
-			totalComponents++;
+		// Save components together
+		List<ApoComponentEntity> savedComponents = componentRepository.saveAll(components);
 
-			// COMPONENT YEAR-WISE TARGETS
+		int totalComponents = savedComponents.size();
 
+		// STEP 6: Prepare component targets and activity mappings
+		int totalTargets = 0;
+
+		List<ComponentActivityMapping> activityMappings = new ArrayList<>();
+
+		for (int i = 0; i < savedComponents.size(); i++) {
+
+			ApoComponentEntity savedComponent = savedComponents.get(i);
+
+			ApoComponentRequest componentRequest = request.components().get(i);
+
+			// Component targets
 			List<ApoTargetRequest> componentTargets = componentRequest.targets() == null ? List.of()
 					: componentRequest.targets();
 
 			totalTargets += saveTargets(componentTargets, savedComponent.getId(), null, yearIdMap);
 
-			// SAVE ACTIVITIES
+			// Prepare activity mappings
+			if (componentRequest.activities() != null) {
 
-			List<ApoActivityRequest> activities = componentRequest.activities() == null ? List.of()
-					: componentRequest.activities();
+				for (ApoActivityRequest activityRequest : componentRequest.activities()) {
 
-			for (ApoActivityRequest activityRequest : activities) {
-
-				ApoActivityEntity activity = new ApoActivityEntity();
-
-				activity.setComponentId(savedComponent.getId());
-
-				activity.setActivityName(activityRequest.activityName());
-
-				activity.setDisplayOrder(orderOrDefault(activityRequest.displayOrder()));
-
-				ApoActivityEntity savedActivity = activityRepository.save(activity);
-
-				totalActivities++;
-
-				// SAVE SUB-ACTIVITIES
-				List<ApoSubActivityRequest> subActivities = activityRequest.subActivities() == null ? List.of()
-						: activityRequest.subActivities();
-
-				for (ApoSubActivityRequest subRequest : subActivities) {
-
-					ApoSubActivityEntity subActivity = new ApoSubActivityEntity();
-
-					subActivity.setActivityId(savedActivity.getId());
-
-					subActivity.setSubActivityName(subRequest.subActivityName());
-
-					subActivity.setUnit(subRequest.unit());
-
-					subActivity.setJustification(subRequest.justification());
-
-					subActivity.setDisplayOrder(orderOrDefault(subRequest.displayOrder()));
-
-					ApoSubActivityEntity savedSubActivity = subActivityRepository.save(subActivity);
-
-					totalSubActivities++;
-
-					// SUB-ACTIVITY YEAR-WISE TARGETS
-					List<ApoTargetRequest> subTargets = subRequest.targets() == null ? List.of() : subRequest.targets();
-
-					totalTargets += saveTargets(subTargets, null, savedSubActivity.getId(), yearIdMap);
+					activityMappings.add(new ComponentActivityMapping(savedComponent, activityRequest));
 				}
 			}
 		}
 
+		// STEP 7: Prepare and save activities
+		List<ApoActivityEntity> activities = new ArrayList<>();
+
+		for (ComponentActivityMapping mapping : activityMappings) {
+
+			ApoActivityEntity activity = new ApoActivityEntity();
+
+			activity.setComponentId(mapping.component().getId());
+			activity.setActivityName(mapping.request().activityName());
+			activity.setDisplayOrder(orderOrDefault(mapping.request().displayOrder()));
+
+			activities.add(activity);
+		}
+
+		List<ApoActivityEntity> savedActivities = activityRepository.saveAll(activities);
+
+		int totalActivities = savedActivities.size();
+
+		// STEP 8: Prepare sub-activities and their parent mappings
+		List<ApoSubActivityEntity> subActivities = new ArrayList<>();
+
+		List<ActivitySubActivityMapping> subActivityMappings = new ArrayList<>();
+
+		for (int i = 0; i < savedActivities.size(); i++) {
+
+			ApoActivityEntity savedActivity = savedActivities.get(i);
+
+			ApoActivityRequest activityRequest = activityMappings.get(i).request();
+
+			if (activityRequest.subActivities() == null) {
+				continue;
+			}
+
+			for (ApoSubActivityRequest subRequest : activityRequest.subActivities()) {
+
+				ApoSubActivityEntity subActivity = new ApoSubActivityEntity();
+
+				subActivity.setActivityId(savedActivity.getId());
+				subActivity.setSubActivityName(subRequest.subActivityName());
+				subActivity.setUnit(subRequest.unit());
+				subActivity.setJustification(subRequest.justification());
+				subActivity.setDisplayOrder(orderOrDefault(subRequest.displayOrder()));
+
+				subActivities.add(subActivity);
+
+				subActivityMappings.add(new ActivitySubActivityMapping(savedActivity, subRequest));
+			}
+		}
+
+		// Save all sub-activities together
+		List<ApoSubActivityEntity> savedSubActivities = subActivityRepository.saveAll(subActivities);
+
+		int totalSubActivities = savedSubActivities.size();
+
+		// STEP 9: Save sub-activity targets
+		for (int i = 0; i < savedSubActivities.size(); i++) {
+
+			ApoSubActivityEntity savedSubActivity = savedSubActivities.get(i);
+
+			ApoSubActivityRequest subRequest = subActivityMappings.get(i).request();
+
+			List<ApoTargetRequest> subTargets = subRequest.targets() == null ? List.of() : subRequest.targets();
+
+			totalTargets += saveTargets(subTargets, null, savedSubActivity.getId(), yearIdMap);
+		}
+
+		// STEP 10: Return response
 		return new ApoSaveResponse("APO saved successfully.", schemeId, yearIdMap.size(), totalComponents,
 				totalActivities, totalSubActivities, totalTargets);
 	}
@@ -214,69 +287,69 @@ public class ApoServiceImpl implements ApoService {
 		return order == null ? 1 : order;
 	}
 
-	// DELETE APO
-	@Override
-	@Transactional
-	public void deleteApo(Long schemeId) {
-
-		yearRepository.deleteBySchemeId(schemeId);
-		componentRepository.deleteBySchemeId(schemeId);
-	}
-
 	@Override
 	@Transactional(readOnly = true)
 	public ApoGetResponse getApo(Long schemeId) {
 
-		// 1. Get years
-		List<ApoYearEntity> years = this.yearRepository.findBySchemeIdOrderByYearNumber(schemeId);
+		// 1. Get logged-in user's office ID
+		Long officeId = currentUserService.getLoggedInUserOfficeId();
 
-		// 2. Get components
-		List<ApoComponentEntity> components = this.componentRepository.findBySchemeIdOrderByDisplayOrderAsc(schemeId);
+		// 2. Get only this office's components
+		List<ApoComponentEntity> components = componentRepository
+				.findBySchemeIdAndOfficeIdOrderByDisplayOrderAsc(schemeId, officeId);
 
-		if (years.isEmpty() && components.isEmpty()) {
-			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "APO data not found for schemeId: " + schemeId);
+		// 3. Validate APO data
+		if (components.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+					"APO data not found for this office and schemeId: " + schemeId);
 		}
 
-		// 3. Create year ID -> year number mapping
+		// 4. Get component IDs
+		List<Long> componentIds = components.stream().map(ApoComponentEntity::getId).toList();
+
+		// 5. Get years
+		// IMPORTANT: Years must also be office-specific or linked to these components.
+		List<ApoYearEntity> years = yearRepository.findBySchemeIdOrderByYearNumber(schemeId);
+
+		if (years.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "APO years not found for schemeId: " + schemeId);
+		}
+
+		// 6. Create year ID -> year number mapping
 		Map<Long, Integer> yearNumberMap = years.stream()
 				.collect(Collectors.toMap(ApoYearEntity::getId, ApoYearEntity::getYearNumber));
 
-		// 4. Get all targets for this scheme's years
+		// 7. Get targets for years
 		List<Long> yearIds = years.stream().map(ApoYearEntity::getId).toList();
 
-		List<ApoYearTargetEntity> targets = yearIds.isEmpty() ? List.of() : targetRepository.findByYearIdIn(yearIds);
+		List<ApoYearTargetEntity> targets = targetRepository.findByYearIdIn(yearIds);
 
-		// 5. Group component-level targets by component ID
+		// 8. Group component-level targets
 		Map<Long, List<ApoYearTargetEntity>> componentTargetMap = targets.stream()
 				.filter(t -> t.getComponentId() != null)
 				.collect(Collectors.groupingBy(ApoYearTargetEntity::getComponentId));
 
-		// 6. Group sub-activity targets by sub-activity ID
+		// 9. Group sub-activity targets
 		Map<Long, List<ApoYearTargetEntity>> subActivityTargetMap = targets.stream()
 				.filter(t -> t.getSubActivityId() != null)
 				.collect(Collectors.groupingBy(ApoYearTargetEntity::getSubActivityId));
 
-		// 7. Get all activities for components
-		List<Long> componentIds = components.stream().map(ApoComponentEntity::getId).toList();
+		// 10. Get activities only for office-filtered components
+		List<ApoActivityEntity> activities = activityRepository.findByComponentIdInOrderByDisplayOrderAsc(componentIds);
 
-		List<ApoActivityEntity> activities = componentIds.isEmpty() ? List.of()
-				: activityRepository.findByComponentIdInOrderByDisplayOrderAsc(componentIds);
-
-		// 8. Group activities by component ID
 		Map<Long, List<ApoActivityEntity>> activityMap = activities.stream()
 				.collect(Collectors.groupingBy(ApoActivityEntity::getComponentId));
 
-		// 9. Get all sub-activities for activities
+		// 11. Get sub-activities
 		List<Long> activityIds = activities.stream().map(ApoActivityEntity::getId).toList();
 
 		List<ApoSubActivityEntity> subActivities = activityIds.isEmpty() ? List.of()
 				: subActivityRepository.findByActivityIdInOrderByDisplayOrderAsc(activityIds);
 
-		// 10. Group sub-activities by activity ID
 		Map<Long, List<ApoSubActivityEntity>> subActivityMap = subActivities.stream()
 				.collect(Collectors.groupingBy(ApoSubActivityEntity::getActivityId));
 
-		// 11. Build nested response
+		// 12. Build nested response
 		List<ApoComponentResponse> componentResponses = components.stream().map(component -> {
 
 			List<ApoTargetResponse> componentTargets = mapTargets(componentTargetMap.get(component.getId()),
@@ -298,9 +371,10 @@ public class ApoServiceImpl implements ApoService {
 
 			return new ApoComponentResponse(component.getId(), component.getComponentName(), component.getUnit(),
 					component.getJustification(), component.getDisplayOrder(), componentTargets, activityResponses);
+
 		}).toList();
 
-		// 12. Map years
+		// 13. Map years
 		List<ApoYearResponse> yearResponses = years.stream()
 				.map(year -> new ApoYearResponse(year.getId(), year.getYearNumber(), year.getYearLabel())).toList();
 
@@ -320,6 +394,74 @@ public class ApoServiceImpl implements ApoService {
 				.map(target -> new ApoTargetResponse(yearNumberMap.get(target.getYearId()), target.getPhysicalTarget(),
 						target.getFinancialTarget()))
 				.toList();
+	}
+
+	@Override
+	public StateApoSummaryResponse getDfoApoListing(Long schemeId) {
+
+		Long officeId = currentUserService.getLoggedInUserOfficeId();
+
+		UserAccountEntity loggedInUser = currentUserService.getLoggedInUserAccount();
+
+		String userName = loggedInUser.getFullName();
+		String stateCode = loggedInUser.getStateCode();
+
+		SchemeEntity scheme = schemeRepository.findById(schemeId).orElseThrow(
+				() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Scheme not found with ID: " + schemeId));
+
+		List<UserAccountEntity> accounts = userAccountRepository.findBySchemeIdAndStateCode(schemeId, stateCode);
+
+		BigDecimal totalStateFund = accounts.stream().filter(account -> account.getRoleId() != null)
+				.map(UserAccountEntity::getStateFund).filter(fund -> fund != null)
+				.reduce(BigDecimal.ZERO, BigDecimal::add);
+
+		List<ApoComponentEntity> apoComponents = componentRepository.findBySchemeIdAndOfficeId(schemeId, officeId);
+
+		LocalDateTime lastUpdatedAt = apoComponents.stream().map(ApoComponentEntity::getUpdatedAt)
+				.filter(date -> date != null).max(LocalDateTime::compareTo).orElse(null);
+
+		String status = lastUpdatedAt != null ? "Success" : "Failure";
+
+		int currentYear = LocalDate.now().getYear();
+
+		String proposalId = "PROP/" + currentYear + "/" + schemeId;
+
+		return new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), totalStateFund, lastUpdatedAt,
+				status, userName);
+	}
+
+	@Override
+	public StateApoSummaryResponse getCwlwApoListing(Long schemeId) {
+
+		SchemeEntity scheme = schemeRepository.findById(schemeId).orElseThrow(
+				() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Scheme not found with ID: " + schemeId));
+
+		// Fetch STATE_HOD accounts from user_accounts
+		List<UserAccountEntity> accounts = userAccountRepository.findStateHodAccountsBySchemeId(schemeId);
+
+		// Calculate total state fund
+		BigDecimal totalStateFund = accounts.stream().map(UserAccountEntity::getStateFund).filter(fund -> fund != null)
+				.reduce(BigDecimal.ZERO, BigDecimal::add);
+
+		List<ApoComponentEntity> apoComponents = componentRepository.findBySchemeId(schemeId);
+
+		LocalDateTime lastUpdatedAt = apoComponents.stream().map(ApoComponentEntity::getUpdatedAt)
+				.filter(date -> date != null).max(LocalDateTime::compareTo).orElse(null);
+
+		String status = lastUpdatedAt != null ? "Success" : "Failure";
+
+		int currentYear = LocalDate.now().getYear();
+
+		String proposalId = "PROP/" + currentYear + "/" + schemeId;
+
+		return new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), totalStateFund, lastUpdatedAt,
+				status, "CWLW User");
+	}
+
+	private record ComponentActivityMapping(ApoComponentEntity component, ApoActivityRequest request) {
+	}
+
+	private record ActivitySubActivityMapping(ApoActivityEntity activity, ApoSubActivityRequest request) {
 	}
 
 }

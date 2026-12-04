@@ -68,13 +68,13 @@ public class EcGbDecisionController {
 	@GetMapping("/ec-decision/{schemeId}")
 	public ResponseEntity<EcDecisionResponse> getEcDecision(@PathVariable Long schemeId) {
 
-		return ResponseEntity.ok(decisionService.getEcDecision(schemeId));
+		return ResponseEntity.ok(this.decisionService.getEcDecision(schemeId));
 	}
 
 	@GetMapping("/ec-decision/minutes/{schemeId}")
 	public ResponseEntity<byte[]> downloadEcMinutes(@PathVariable Long schemeId) {
 
-		byte[] file = decisionService.downloadEcMinutes(schemeId);
+		byte[] file = this.decisionService.downloadEcMinutes(schemeId);
 
 		HttpHeaders headers = new HttpHeaders();
 		headers.setContentType(MediaType.APPLICATION_PDF);
@@ -86,13 +86,13 @@ public class EcGbDecisionController {
 	@GetMapping("/gb-decision/{schemeId}")
 	public ResponseEntity<GbDecisionResponse> getGbDecision(@PathVariable Long schemeId) {
 
-		return ResponseEntity.ok(decisionService.getGbDecision(schemeId));
+		return ResponseEntity.ok(this.decisionService.getGbDecision(schemeId));
 	}
 
 	@GetMapping("/gb-decision/minutes/{schemeId}")
 	public ResponseEntity<byte[]> downloadGbMinutes(@PathVariable Long schemeId) {
 
-		byte[] file = decisionService.downloadGbMinutes(schemeId);
+		byte[] file = this.decisionService.downloadGbMinutes(schemeId);
 
 		HttpHeaders headers = new HttpHeaders();
 		headers.setContentType(MediaType.APPLICATION_PDF);
