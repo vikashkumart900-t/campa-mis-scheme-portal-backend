@@ -14,8 +14,10 @@ public record ApoCwlwDecisionRequest(
         @NotBlank
         String remarks,
         
-        @NotBlank
-        Long schemeId
+        @NotNull
+        Long schemeId,
+        
+        String stateCode
 		
 		) {
 

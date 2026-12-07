@@ -11,5 +11,6 @@ public record StateApoSummaryResponse(
         LocalDateTime lastUpdatedAt,
         String status,
         String dfoName,
-        Long dfoOfficeId
+        Long dfoOfficeId,
+        String stateCode
 ) {}

@@ -35,6 +35,9 @@ public class ApoCwlwDecisionEntity {
 	@Column(name = "updated_at")
 	private LocalDateTime updatedAt;
 
+	@Column(name = "state_code", length = 10)
+	private String stateCode;
+
 	@PrePersist
 	protected void onCreate() {
 		LocalDateTime now = LocalDateTime.now();

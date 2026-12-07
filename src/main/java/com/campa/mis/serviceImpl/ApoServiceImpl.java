@@ -446,7 +446,7 @@ public class ApoServiceImpl implements ApoService {
 
 		// 8. Final response
 		return new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), totalStateFund, lastUpdatedAt,
-				status, email, officeIds.get(0));
+				status, email, officeIds.get(0), stateCode);
 	}
 
 	@Override
@@ -464,6 +464,7 @@ public class ApoServiceImpl implements ApoService {
 				.findBySchemeIdAndIsActiveTrue(schemeId);
 
 		BigDecimal stateFund = fundRecord.map(UserSchemeStateFundEntity::getStateFund).orElse(BigDecimal.ZERO);
+		String stateCode = fundRecord.map(UserSchemeStateFundEntity::getStateCode).orElse("N/A");
 
 		// 4. Generate proposal ID
 		int currentYear = LocalDate.now().getYear();
@@ -476,7 +477,6 @@ public class ApoServiceImpl implements ApoService {
 
 			List<ApoComponentEntity> apoComponents = componentRepository.findBySchemeIdAndOfficeId(schemeId, officeId);
 
-			// No APO data, skip this office
 			if (apoComponents == null || apoComponents.isEmpty()) {
 				continue;
 			}
@@ -484,10 +484,22 @@ public class ApoServiceImpl implements ApoService {
 			LocalDateTime lastUpdatedAt = apoComponents.stream().map(ApoComponentEntity::getUpdatedAt)
 					.filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null);
 
-			String status = lastUpdatedAt != null ? "Success" : "Failure";
+			// Get CWLW decision
+			ApoCwlwDecisionEntity decision = apoCwlwDecisionRepository.findBySchemeIdAndOfficeId(schemeId, officeId)
+					.orElse(null);
+
+			String status;
+
+			if (decision != null && "APPROVE_FORWARD_TO_PD".equalsIgnoreCase(decision.getDecision())) {
+				status = "APPROVE_FORWARD_TO_PD";
+			} else if (decision != null && "RETURN_TO_DFO".equalsIgnoreCase(decision.getDecision())) {
+				status = "RETURN_TO_DFO";
+			} else {
+				status = "Pending";
+			}
 
 			response.add(new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), stateFund,
-					lastUpdatedAt, status, "CWLW User", officeId));
+					lastUpdatedAt, status, "CWLW User", officeId, stateCode));
 		}
 		return response;
 	}
@@ -515,6 +527,11 @@ public class ApoServiceImpl implements ApoService {
 			// 3. Validate decision
 			String decision = request.decision().trim().toUpperCase();
 
+			if (!"APPROVE_FORWARD_TO_PD".equals(decision) && !"RETURN_TO_DFO".equals(decision)) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+						"Invalid decision value: " + request.decision() + ". Must be either 'APPROVED' or 'RETURNED'.");
+			}
+
 			// 4. Validate remarks (maximum 500 words)
 			String remarks = request.remarks().trim();
 
@@ -531,6 +548,7 @@ public class ApoServiceImpl implements ApoService {
 			cwlwDecisionEntity.setOfficeId(request.officeId());
 			cwlwDecisionEntity.setDecision(decision);
 			cwlwDecisionEntity.setRemarks(remarks);
+			cwlwDecisionEntity.setStateCode(request.stateCode());
 
 			// 6. Save
 			cwlwDecisionEntity = apoCwlwDecisionRepository.save(cwlwDecisionEntity);
