@@ -85,13 +85,6 @@ public interface UserAccountRepository extends JpaRepository<UserAccountEntity, 
 
 	List<Object[]> getRoleStatusByRoleCode(@Param("roleCode") String roleCode);
 
-	@Query("""
-			    SELECT u.officeId
-			    FROM UserAccountEntity u
-			    WHERE LOWER(u.email) = LOWER(:email)
-			""")
-	Optional<Long> findOfficeIdByEmail(String email);
-
 	@Query(value = """
 			SELECT session_expires_at
 			FROM mis_scheme.user_accounts
@@ -99,21 +92,13 @@ public interface UserAccountRepository extends JpaRepository<UserAccountEntity, 
 			""", nativeQuery = true)
 	Optional<Instant> findSessionExpiresAtByEmail(@Param("email") String email);
 
-	boolean existsBySchemeIdAndStateCode(Long schemeId, String stateCode);
-
-	List<UserAccountEntity> findBySchemeIdAndStateCodeIn(Long schemeId, List<String> stateCodes);
-
-	List<UserAccountEntity> findBySchemeIdAndStateCode(Long schemeId, String stateCode);
+	List<UserAccountEntity> findByUserIdIn(List<Long> userIds);
 
 	@Query(value = """
-			SELECT ua.*
+			SELECT unnest(ua.office_id)
 			FROM mis_scheme.user_accounts ua
-			JOIN mis_scheme.user_roles ur
-			    ON ua.role_id = ur.role_id
-			WHERE ua.scheme_id = :schemeId
-			  AND ur.role_code = 'STATE_HOD'
+			WHERE LOWER(ua.email) = LOWER(:email)
 			""", nativeQuery = true)
-	List<UserAccountEntity> findStateHodAccountsBySchemeId(@Param("schemeId") Long schemeId);
+	List<Long> findOfficeIdsByEmail(@Param("email") String email);
 
-	List<UserAccountEntity> findBySchemeIdAndEmailIgnoreCase(Long schemeId, String email);
 }

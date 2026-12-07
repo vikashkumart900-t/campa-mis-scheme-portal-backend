@@ -10,5 +10,6 @@ public record StateApoSummaryResponse(
         BigDecimal stateFund,
         LocalDateTime lastUpdatedAt,
         String status,
-        String dfoName
+        String dfoName,
+        Long dfoOfficeId
 ) {}

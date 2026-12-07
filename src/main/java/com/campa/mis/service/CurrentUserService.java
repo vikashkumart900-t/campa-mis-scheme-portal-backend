@@ -1,5 +1,7 @@
 package com.campa.mis.service;
 
+import java.util.List;
+
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -16,18 +18,21 @@ public class CurrentUserService {
 
 	private final UserAccountRepository userAccountRepository;
 
-	public Long getLoggedInUserOfficeId() {
-
+	public Long[] getLoggedInUserOfficeId() {
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-
-		String username = authentication.getName();
 
 		if (authentication == null || !authentication.isAuthenticated()) {
 			throw new AccessDeniedException("User not authenticated");
 		}
 
-		return userAccountRepository.findOfficeIdByEmail(username)
-				.orElseThrow(() -> new AccessDeniedException("Office ID not found"));
+		String username = authentication.getName();
+		List<Long> officeIds = userAccountRepository.findOfficeIdsByEmail(username);
+
+		if (officeIds == null || officeIds.isEmpty()) {
+			throw new AccessDeniedException("Office ID not found");
+		}
+
+		return officeIds.toArray(Long[]::new);
 	}
 
 	public String getLoggedInUsername() {

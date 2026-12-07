@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -19,9 +20,11 @@ import com.campa.mis.dto.response.BulkStateHodEmailResponse;
 import com.campa.mis.dto.response.BulkStateHodEmailResponse.StateEmailResult;
 import com.campa.mis.dto.response.StateHodRegistrationResponse;
 import com.campa.mis.entity.UserAccountEntity;
+import com.campa.mis.entity.UserSchemeStateFundEntity;
 import com.campa.mis.repo.SchemeRepository;
 import com.campa.mis.repo.StateRepository;
 import com.campa.mis.repo.UserAccountRepository;
+import com.campa.mis.repo.UserSchemeStateFundRepository;
 import com.campa.mis.security.JwtService;
 import com.campa.mis.service.CurrentUserService;
 import com.campa.mis.service.StateHodAccountService;
@@ -43,6 +46,7 @@ public class StateHodAccountServiceImpl implements StateHodAccountService {
 	@Value("${jwt.expiration-ms}")
 	private long expirationTime;
 	private final CurrentUserService currentUserService;
+	private final UserSchemeStateFundRepository userSchemeStateFundRepository;
 
 	// BULK SEND EMAIL TO SELECTED STATES
 
@@ -64,32 +68,36 @@ public class StateHodAccountServiceImpl implements StateHodAccountService {
 			throw new IllegalArgumentException("Please select at least one valid state");
 		}
 
-		// 3. Fetch registered accounts for selected states
-		List<UserAccountEntity> accounts = userAccountRepository.findBySchemeIdAndStateCodeIn(request.schemeId(),
-				new ArrayList<>(uniqueStateCodes));
+		// 3. Fetch scheme-wise state fund records
+		List<UserSchemeStateFundEntity> stateFundRecords = userSchemeStateFundRepository
+				.findBySchemeIdAndStateCodeIn(request.schemeId(), new ArrayList<>(uniqueStateCodes));
 
-		// 4. Create State Code Map
-		Map<String, UserAccountEntity> accountMap = accounts.stream()
-				.collect(Collectors.toMap(UserAccountEntity::getStateCode, Function.identity()));
+		// 4. Group records by state code
+		Map<String, List<UserSchemeStateFundEntity>> stateFundMap = stateFundRecords.stream()
+				.collect(Collectors.groupingBy(UserSchemeStateFundEntity::getStateCode));
+
+		// 5. Fetch corresponding user accounts
+		List<Long> userIds = stateFundRecords.stream().map(UserSchemeStateFundEntity::getUserId).distinct().toList();
+
+		Map<Long, UserAccountEntity> userMap = userAccountRepository.findByUserIdIn(userIds).stream()
+				.collect(Collectors.toMap(UserAccountEntity::getUserId, Function.identity()));
 
 		List<StateEmailResult> results = new ArrayList<>();
 
 		int successCount = 0;
 		int failedCount = 0;
 
-		// 5. Process each selected state
+		// 6. Process each selected state
 		for (String stateCode : uniqueStateCodes) {
 
-			// Fetch State Name
 			var state = stateRepository.findByStateCode(stateCode).orElse(null);
 
 			String stateName = state != null ? state.getStateName() : null;
 
-			// Find account
-			UserAccountEntity account = accountMap.get(stateCode);
+			List<UserSchemeStateFundEntity> allocations = stateFundMap.get(stateCode);
 
-			// 6. Account not registered
-			if (account == null) {
+			// 7. Account not registered
+			if (allocations == null || allocations.isEmpty()) {
 
 				results.add(new StateEmailResult(stateCode, stateName, null, "FAILED",
 						"State HOD account not registered for this scheme"));
@@ -98,15 +106,36 @@ public class StateHodAccountServiceImpl implements StateHodAccountService {
 				continue;
 			}
 
-			// 7. Send email
+			// 8. Multiple accounts for same state
+			if (allocations.size() > 1) {
+
+				results.add(new StateEmailResult(stateCode, stateName, null, "FAILED",
+						"Multiple user allocations found for this state"));
+
+				failedCount++;
+				continue;
+			}
+
+			// 9. Get User Account using Foreign Key
+			Long userId = allocations.get(0).getUserId();
+
+			UserAccountEntity account = userMap.get(userId);
+
+			if (account == null) {
+
+				results.add(new StateEmailResult(stateCode, stateName, null, "FAILED", "User account not found"));
+
+				failedCount++;
+				continue;
+			}
+
+			// 10. Send Email
 			try {
 
 				this.stateHodAsyncEmailService.sendStateHodNotification(account, schemeName);
 
-				userAccountRepository.save(account);
-
 				results.add(new StateEmailResult(stateCode, stateName, account.getEmail(), "SENT",
-						"Email sent successfully"));
+						"Email notification initiated successfully"));
 
 				successCount++;
 
@@ -119,7 +148,7 @@ public class StateHodAccountServiceImpl implements StateHodAccountService {
 			}
 		}
 
-		// 8. Final Response
+		// 11. Final Response
 		boolean success = failedCount == 0;
 
 		String message = success ? "All state emails sent successfully"
@@ -134,12 +163,19 @@ public class StateHodAccountServiceImpl implements StateHodAccountService {
 
 		String email = currentUserService.getLoggedInUsername();
 
-		return userAccountRepository.findBySchemeIdAndEmailIgnoreCase(schemeId, email).stream()
-				.map(account -> new StateHodRegistrationResponse(account.getUserId(), account.getSchemeId(),
-						account.getStateCode(), account.getFullName(), account.getEmail(), account.getMobile(),
-						account.getDesignation(), "ACTIVE".equalsIgnoreCase(account.getAccountStatus()),
-						"ACTIVE".equalsIgnoreCase(account.getAccountStatus()) ? "Approved" : "Pending"))
-				.toList();
+		Optional<UserAccountEntity> accounts = userAccountRepository.findByEmailIgnoreCase(email);
+
+		return accounts.stream().map(account -> {
+
+			UserSchemeStateFundEntity stateFund = userSchemeStateFundRepository
+					.findByUserIdAndSchemeIdAndIsActive(account.getUserId(), schemeId, false).orElse(null);
+
+			return new StateHodRegistrationResponse(account.getUserId(), schemeId,
+					stateFund != null ? stateFund.getStateCode() : null, account.getFullName(), account.getEmail(),
+					account.getMobile(), account.getDesignation(),
+					"ACTIVE".equalsIgnoreCase(account.getAccountStatus()),
+					"ACTIVE".equalsIgnoreCase(account.getAccountStatus()) ? "Approved" : "Pending");
+		}).toList();
 	}
 
 }

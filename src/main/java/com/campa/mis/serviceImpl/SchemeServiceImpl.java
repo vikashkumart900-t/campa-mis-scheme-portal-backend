@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -65,6 +66,7 @@ import com.campa.mis.entity.SchemeImplementationStateEntity;
 import com.campa.mis.entity.StateEntity;
 import com.campa.mis.entity.UserAccountEntity;
 import com.campa.mis.entity.UserRoleEntity;
+import com.campa.mis.entity.UserSchemeStateFundEntity;
 import com.campa.mis.repo.DistrictRepository;
 import com.campa.mis.repo.NodalOfficerRepository;
 import com.campa.mis.repo.OrganizationRepository;
@@ -77,10 +79,12 @@ import com.campa.mis.repo.StateRepository;
 import com.campa.mis.repo.SubAgencyRepository;
 import com.campa.mis.repo.UserAccountRepository;
 import com.campa.mis.repo.UserRoleRepository;
+import com.campa.mis.repo.UserSchemeStateFundRepository;
 import com.campa.mis.security.JwtService;
 import com.campa.mis.service.SchemeService;
 import com.campa.mis.util.StateHodAsyncEmailService;
 
+import io.jsonwebtoken.lang.Arrays;
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -120,6 +124,7 @@ public class SchemeServiceImpl implements SchemeService {
 	private final PasswordResetRequestRepository passwordResetRepository;
 	private final PariveshEmailServiceImpl pariveshEmailService;
 	private final StateHodAsyncEmailService stateHodAsyncEmailService;
+	private final UserSchemeStateFundRepository userSchemeStateFundRepository;
 
 	// 1. Organizations, states, program divisions and sub-agencies
 	@Override
@@ -342,8 +347,13 @@ public class SchemeServiceImpl implements SchemeService {
 
 			PariveshRoleDetails roleDetails = extractPariveshRoleDetails(data);
 
-			// 4. Fetch role ID and create/update CAMPA user
-			UserAccountProjection user = saveUpdateCampaUserDfo(request, roleDetails, data.path("name").asText(""));
+			UserAccountProjection user;
+
+			if ("NATIONAL_CAMPA".equalsIgnoreCase(roleDetails.roleCode())) {
+				user = saveUpdateNationalCampaUser(request, roleDetails, data.path("name").asText(""));
+			} else {
+				user = saveUpdateCampaUserDfo(request, roleDetails, data.path("name").asText(""));
+			}
 
 			// 5. Generate CAMPA JWT
 			String accessToken = generateCampaAccessToken(user);
@@ -382,6 +392,8 @@ public class SchemeServiceImpl implements SchemeService {
 			throw new BadCredentialsException("Role details not found in PARIVESH response.");
 		}
 
+		String stateName = data.path("stateName").asText("");
+
 		for (JsonNode role : roleDtos) {
 
 			String roleCode = role.path("roleAbbreviation").asText("");
@@ -394,12 +406,12 @@ public class SchemeServiceImpl implements SchemeService {
 					throw new BadCredentialsException("Invalid DFO office ID.");
 				}
 
-				return new PariveshRoleDetails(roleCode, officeId);
+				return new PariveshRoleDetails(roleCode, officeId, stateName);
 			}
 
 			if ("NATIONAL_CAMPA".equals(roleCode)) {
 
-				return new PariveshRoleDetails(roleCode, null);
+				return new PariveshRoleDetails(roleCode, null, stateName);
 			}
 		}
 
@@ -409,11 +421,25 @@ public class SchemeServiceImpl implements SchemeService {
 	private UserAccountProjection saveUpdateCampaUserDfo(LoginRequestDTO request,
 			PariveshRoleDetails pariveshRoleDetails, String fullName) {
 
-		// Fetch internal CAMPA role_id
+		// 1. Fetch internal CAMPA role_id
 		Long roleId = userRoleRepository.findRoleIdByRoleCode(pariveshRoleDetails.roleCode())
 				.orElseThrow(() -> new IllegalStateException("Role not found: " + pariveshRoleDetails.roleCode()));
 
-		// Find existing user
+		// 2. Match PARIVESH stateName with states table
+		StateEntity state = stateRepository.findByStateNameIgnoreCase(pariveshRoleDetails.stateName())
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,
+						"This state DFO is not eligible for CAMPA MIS."));
+
+		String stateCode = state.getStateCode();
+
+		Optional<UserSchemeStateFundEntity> stateExists = userSchemeStateFundRepository
+				.findFirstByStateCodeIgnoreCase(stateCode);
+
+		Long userId = stateExists.get().getUserId();
+
+		saveUpdateStateFundUser(userId, pariveshRoleDetails);
+
+		// 3. Find existing DFO user
 		UserAccountEntity account = userAccountRepository.findByEmailIgnoreCase(request.username())
 				.orElseGet(UserAccountEntity::new);
 
@@ -422,7 +448,8 @@ public class SchemeServiceImpl implements SchemeService {
 		account.setEmail(request.username());
 		account.setRoleId(roleId);
 		account.setPasswordHash(passwordEncoder.encode(request.password()));
-		account.setOfficeId(pariveshRoleDetails.officeId());
+
+		account.setOfficeId(new Long[] { pariveshRoleDetails.officeId() });
 
 		if (fullName != null && !fullName.isBlank()) {
 			account.setFullName(fullName);
@@ -430,13 +457,61 @@ public class SchemeServiceImpl implements SchemeService {
 
 		if (newUser) {
 			account.setAccountStatus("ACTIVE");
-
 		}
 
 		userAccountRepository.save(account);
 
 		return userAccountRepository.findUserForAuthentication(request.username())
 				.orElseThrow(() -> new IllegalStateException("Unable to fetch CAMPA user."));
+	}
+
+	private void saveUpdateStateFundUser(Long userId, PariveshRoleDetails pariveshRoleDetails) {
+
+		UserAccountEntity account = userAccountRepository.findById(userId).orElseThrow(
+				() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User account not found: " + userId));
+
+		Long newOfficeId = pariveshRoleDetails.officeId();
+
+		Set<Long> officeIds = new LinkedHashSet<>();
+
+		if (account.getOfficeId() != null) {
+			officeIds.addAll(Arrays.asList(account.getOfficeId()));
+		}
+
+		officeIds.add(newOfficeId);
+
+		account.setOfficeId(officeIds.toArray(new Long[0]));
+
+		userAccountRepository.save(account);
+	}
+
+	private UserAccountProjection saveUpdateNationalCampaUser(LoginRequestDTO request, PariveshRoleDetails roleDetails,
+			String fullName) {
+
+		Long roleId = userRoleRepository.findRoleIdByRoleCode(roleDetails.roleCode())
+				.orElseThrow(() -> new IllegalStateException("NATIONAL_CAMPA role not found"));
+
+		UserAccountEntity account = userAccountRepository.findByEmailIgnoreCase(request.username())
+				.orElseGet(UserAccountEntity::new);
+
+		boolean newUser = account.getUserId() == null;
+
+		account.setEmail(request.username());
+		account.setRoleId(roleId);
+		account.setPasswordHash(passwordEncoder.encode(request.password()));
+
+		if (fullName != null && !fullName.isBlank()) {
+			account.setFullName(fullName);
+		}
+
+		if (newUser) {
+			account.setAccountStatus("ACTIVE");
+		}
+
+		userAccountRepository.save(account);
+
+		return userAccountRepository.findUserForAuthentication(request.username())
+				.orElseThrow(() -> new IllegalStateException("Unable to fetch NATIONAL_CAMPA user."));
 	}
 
 	private String generateCampaAccessToken(UserAccountProjection user) {
@@ -579,54 +654,25 @@ public class SchemeServiceImpl implements SchemeService {
 	@Transactional
 	public UserAccountEntity register(RegistrationRequestDTO request) {
 
-		String email = request.email().trim().toLowerCase(Locale.ROOT);
-
-		if (userAccountRepository.existsByEmailIgnoreCase(email) && !request.roleCode().equalsIgnoreCase("STATE_HOD")) {
-			throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already registered");
-		}
-
-		String roleCode = request.roleCode();
-
-		if (roleCode == null || roleCode.isBlank()) {
+		if (request.roleCode() == null || request.roleCode().isBlank()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Role is required");
 		}
 
-		if (!List.of("IA", "PD", "HOD", "STATE_HOD").contains(roleCode.toUpperCase(Locale.ROOT))) {
+		if (request.email() == null || request.email().isBlank()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is required");
+		}
+
+		String roleCode = request.roleCode().trim().toUpperCase(Locale.ROOT);
+		String email = request.email().trim().toLowerCase(Locale.ROOT);
+
+		if (!List.of("IA", "PD", "HOD", "STATE_HOD").contains(roleCode)) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported registration role");
 		}
 
 		var role = userRoleRepository.findByRoleCode(roleCode)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role: " + roleCode));
 
-		if (roleCode.equals("IA") || roleCode.equals("HOD")) {
-
-			if (request.organizationId() == null && request.programDivisionId() == null) {
-				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-						"OrganizationID and Program-Division ID is required for IA/HOD registration");
-			}
-
-		} else if (roleCode.equals("PD")) {
-
-			if (request.programDivisionId() == null) {
-				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-						"Programme-Division ID is required for PD registration");
-			}
-
-		} else if (roleCode.equals("STATE_HOD")) {
-
-			if (request.schemeId() == null) {
-				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-						"Scheme ID is required for STATE_HOD registration");
-			}
-
-			if (request.stateCode() == null || request.stateCode().isBlank()) {
-				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-						"State code is required for STATE_HOD registration");
-			}
-
-		}
-
-		UserAccountEntity account = null;
+		UserAccountEntity account;
 
 		if (roleCode.equals("STATE_HOD")) {
 
@@ -634,27 +680,48 @@ public class SchemeServiceImpl implements SchemeService {
 
 			if (existingAccount.isEmpty()) {
 
-				// FIRST TIME: Only roleCode and email allowed
+				// FIRST REGISTRATION
+
 				if (request.fullName() != null || request.designation() != null || request.mobile() != null
-						|| request.password() != null || request.stateFund() != null || request.organizationId() != null
+						|| request.password() != null || request.organizationId() != null
 						|| request.programDivisionId() != null) {
 
 					throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-							"First registration accepts only roleCode and email");
+							"First registration accepts only roleCode, email, schemeId stateFund and stateCode.");
+				}
+
+				if (request.schemeId() == null || request.stateCode() == null || request.stateCode().isBlank()) {
+
+					throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Scheme ID and State Code are required.");
 				}
 
 				account = new UserAccountEntity();
 				account.setRoleId(role.getRoleId());
 				account.setEmail(email);
-				account.setSchemeId(request.schemeId());
-				account.setStateCode(request.stateCode().trim());
-				account.setAccountStatus("INACTIVE");
-				account.setPasswordHash(
-						roleCode.equals("STATE_HOD") ? passwordEncoder.encode(UUID.randomUUID().toString()) : null);
+				account.setAccountStatus("ACTIVE");
+
+				account.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
+
+				// SAVE USER ACCOUNT FIRST
+				UserAccountEntity savedAccount = userAccountRepository.save(account);
+
+				// SAVE STATE FUND DETAILS USING GENERATED USER ID
+				UserSchemeStateFundEntity stateFund = new UserSchemeStateFundEntity();
+
+				stateFund.setUserId(savedAccount.getUserId());
+				stateFund.setSchemeId(request.schemeId());
+				stateFund.setStateCode(request.stateCode().trim());
+				stateFund.setStateFund(request.stateFund());
+				stateFund.setIsActive(true);
+
+				userSchemeStateFundRepository.save(stateFund);
+
+				return savedAccount;
 
 			} else {
 
-				// SECOND TIME: Update existing account
+				// SECOND REGISTRATION: Update existing account
+
 				account = existingAccount.get();
 
 				if (!account.getRoleId().equals(role.getRoleId())) {
@@ -664,8 +731,7 @@ public class SchemeServiceImpl implements SchemeService {
 
 				if (request.fullName() == null || request.fullName().isBlank() || request.password() == null
 						|| request.password().isBlank() || request.mobile() == null || request.mobile().isBlank()
-						|| request.designation() == null || request.designation().isBlank()
-						|| request.schemeId() == null || request.stateCode() == null || request.stateCode().isBlank()) {
+						|| request.designation() == null || request.designation().isBlank()) {
 
 					throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 							"Please provide all required STATE_HOD details");
@@ -673,27 +739,41 @@ public class SchemeServiceImpl implements SchemeService {
 
 				account.setFullName(request.fullName().trim());
 				account.setMobile(request.mobile().trim());
-				account.setDesignation(request.designation());
-				account.setSchemeId(request.schemeId());
-				account.setStateCode(request.stateCode().trim());
-				account.setStateFund(request.stateFund());
+				account.setDesignation(request.designation().trim());
 				account.setPasswordHash(passwordEncoder.encode(request.password()));
-
 				account.setOrganizationId(request.organizationId());
 				account.setProgramDivisionId(request.programDivisionId());
-				account.setAccountStatus("ACTIVE");
+
 			}
 
 		} else {
 
-			if (request.fullName() == null || request.email() == null || request.mobile() == null
-					|| request.password() == null) {
+			// IA / PD / HOD REGISTRATION
+
+			if (userAccountRepository.existsByEmailIgnoreCase(email)) {
+				throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already registered");
+			}
+
+			if (request.fullName() == null || request.fullName().isBlank() || request.mobile() == null
+					|| request.mobile().isBlank() || request.password() == null || request.password().isBlank()) {
+
 				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 						"Name, email, mobile and password are required");
 			}
 
-			account = new UserAccountEntity();
+			if ((roleCode.equals("IA") || roleCode.equals("HOD")) && request.organizationId() == null
+					&& request.programDivisionId() == null) {
 
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+						"OrganizationID and Program-Division ID is required for IA/HOD registration");
+			}
+
+			if (roleCode.equals("PD") && request.programDivisionId() == null) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+						"Programme-Division ID is required for PD registration");
+			}
+
+			account = new UserAccountEntity();
 			account.setRoleId(role.getRoleId());
 			account.setOrganizationId(request.organizationId());
 			account.setProgramDivisionId(request.programDivisionId());
@@ -701,18 +781,19 @@ public class SchemeServiceImpl implements SchemeService {
 			account.setEmail(email);
 			account.setMobile(request.mobile().trim());
 			account.setDesignation(request.designation());
-			account.setSchemeId(request.schemeId());
 			account.setPasswordHash(passwordEncoder.encode(request.password()));
 			account.setAccountStatus("INACTIVE");
 		}
 
+		// SAVE USER ACCOUNT
 		UserAccountEntity savedAccount = userAccountRepository.save(account);
 
-		// Send email asynchronously only for STATE_HOD
-		if (roleCode.equals("STATE_HOD")) {
-			this.stateHodAsyncEmailService.sendRegistrationEmail(savedAccount.getEmail(), savedAccount.getFullName(),
-					request.password());
-		} else {
+		// SEND EMAIL ONLY AFTER SECOND REGISTRATION
+		stateHodAsyncEmailService.sendRegistrationEmail(savedAccount.getEmail(), savedAccount.getFullName(),
+				request.password());
+
+		if (!roleCode.equals("STATE_HOD")) {
+
 			pariveshEmailService.sendRegistrationEmail(savedAccount.getEmail(), savedAccount.getFullName(),
 					request.password());
 		}

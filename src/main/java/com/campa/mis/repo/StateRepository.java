@@ -10,4 +10,6 @@ public interface StateRepository extends JpaRepository<StateEntity, Long> {
 
 	Optional<StateEntity> findByStateCode(String stateCode);
 
+	Optional<StateEntity> findByStateNameIgnoreCase(String stateName);
+
 }

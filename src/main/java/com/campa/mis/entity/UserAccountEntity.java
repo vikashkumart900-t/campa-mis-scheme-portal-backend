@@ -1,13 +1,19 @@
 
 package com.campa.mis.entity;
 
-import jakarta.persistence.*;
+import java.time.OffsetDateTime;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.math.BigDecimal;
-import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "user_accounts", schema = "mis_scheme")
@@ -72,17 +78,8 @@ public class UserAccountEntity {
 	@Column(name = "session_expires_at")
 	private OffsetDateTime sessionExpiresAt;
 
-	@Column(name = "scheme_id")
-	private Long schemeId;
-
-	@Column(name = "office_id")
-	private Long officeId;
-
-	@Column(name = "state_code", length = 255)
-	private String stateCode;
-
-	@Column(name = "state_fund", precision = 19, scale = 2)
-	private BigDecimal stateFund;
+	@Column(name = "office_id", columnDefinition = "bigint[]")
+	private Long[] officeId;
 
 	@PrePersist
 	protected void onCreate() {

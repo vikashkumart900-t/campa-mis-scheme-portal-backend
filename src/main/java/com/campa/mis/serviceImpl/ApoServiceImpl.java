@@ -1,26 +1,21 @@
 
 package com.campa.mis.serviceImpl;
 
-import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.common.PDRectangle;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
-import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,12 +23,14 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.campa.mis.dto.request.ApoActivityRequest;
 import com.campa.mis.dto.request.ApoComponentRequest;
+import com.campa.mis.dto.request.ApoCwlwDecisionRequest;
 import com.campa.mis.dto.request.ApoSaveRequest;
 import com.campa.mis.dto.request.ApoSubActivityRequest;
 import com.campa.mis.dto.request.ApoTargetRequest;
 import com.campa.mis.dto.request.ApoYearRequest;
 import com.campa.mis.dto.response.ApoActivityResponse;
 import com.campa.mis.dto.response.ApoComponentResponse;
+import com.campa.mis.dto.response.ApoCwlwDecisionResponse;
 import com.campa.mis.dto.response.ApoGetResponse;
 import com.campa.mis.dto.response.ApoSaveResponse;
 import com.campa.mis.dto.response.ApoSubActivityResponse;
@@ -42,22 +39,25 @@ import com.campa.mis.dto.response.ApoYearResponse;
 import com.campa.mis.dto.response.StateApoSummaryResponse;
 import com.campa.mis.entity.ApoActivityEntity;
 import com.campa.mis.entity.ApoComponentEntity;
+import com.campa.mis.entity.ApoCwlwDecisionEntity;
 import com.campa.mis.entity.ApoSubActivityEntity;
 import com.campa.mis.entity.ApoYearEntity;
 import com.campa.mis.entity.ApoYearTargetEntity;
 import com.campa.mis.entity.SchemeEntity;
 import com.campa.mis.entity.UserAccountEntity;
+import com.campa.mis.entity.UserSchemeStateFundEntity;
 import com.campa.mis.repo.ApoActivityRepository;
 import com.campa.mis.repo.ApoComponentRepository;
+import com.campa.mis.repo.ApoCwlwDecisionRepository;
 import com.campa.mis.repo.ApoSubActivityRepository;
 import com.campa.mis.repo.ApoYearRepository;
 import com.campa.mis.repo.ApoYearTargetRepository;
 import com.campa.mis.repo.SchemeRepository;
 import com.campa.mis.repo.UserAccountRepository;
+import com.campa.mis.repo.UserSchemeStateFundRepository;
 import com.campa.mis.service.ApoService;
 import com.campa.mis.service.CurrentUserService;
 
-import io.jsonwebtoken.io.IOException;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -71,7 +71,8 @@ public class ApoServiceImpl implements ApoService {
 	private final ApoYearTargetRepository targetRepository;
 	private final SchemeRepository schemeRepository;
 	private final CurrentUserService currentUserService;
-	private final UserAccountRepository userAccountRepository;
+	private final UserSchemeStateFundRepository userSchemeStateFundRepository;
+	private final ApoCwlwDecisionRepository apoCwlwDecisionRepository;
 
 	@Override
 	@Transactional
@@ -291,12 +292,15 @@ public class ApoServiceImpl implements ApoService {
 	@Transactional(readOnly = true)
 	public ApoGetResponse getApo(Long schemeId) {
 
-		// 1. Get logged-in user's office ID
-		Long officeId = currentUserService.getLoggedInUserOfficeId();
+		// 1. Get logged-in user's office IDs
+		Long[] officeIds = currentUserService.getLoggedInUserOfficeId();
 
-		// 2. Get only this office's components
-		List<ApoComponentEntity> components = componentRepository
-				.findBySchemeIdAndOfficeIdOrderByDisplayOrderAsc(schemeId, officeId);
+		// 2. Get components for all assigned offices
+		List<ApoComponentEntity> components = new ArrayList<>();
+
+		for (Long officeId : officeIds) {
+			components.addAll(componentRepository.findBySchemeIdAndOfficeIdOrderByDisplayOrderAsc(schemeId, officeId));
+		}
 
 		// 3. Validate APO data
 		if (components.isEmpty()) {
@@ -399,63 +403,144 @@ public class ApoServiceImpl implements ApoService {
 	@Override
 	public StateApoSummaryResponse getDfoApoListing(Long schemeId) {
 
-		Long officeId = currentUserService.getLoggedInUserOfficeId();
+		// 1. Get logged-in DFO details
+		Long[] officeId = currentUserService.getLoggedInUserOfficeId();
+		List<Long> officeIds = Arrays.asList(officeId);
 
 		UserAccountEntity loggedInUser = currentUserService.getLoggedInUserAccount();
 
-		String userName = loggedInUser.getFullName();
-		String stateCode = loggedInUser.getStateCode();
+		String email = loggedInUser.getEmail();
 
+		Long userId = loggedInUser.getUserId();
+
+		// 2. Validate Scheme
 		SchemeEntity scheme = schemeRepository.findById(schemeId).orElseThrow(
 				() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Scheme not found with ID: " + schemeId));
 
-		List<UserAccountEntity> accounts = userAccountRepository.findBySchemeIdAndStateCode(schemeId, stateCode);
+		// 3. Get state code from user_scheme_state_funds
+		UserSchemeStateFundEntity stateFundRecord = userSchemeStateFundRepository
+				.findByUserIdAndSchemeIdAndIsActiveTrue(userId, schemeId)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+						"Active state fund allocation not found for this user and scheme"));
 
-		BigDecimal totalStateFund = accounts.stream().filter(account -> account.getRoleId() != null)
-				.map(UserAccountEntity::getStateFund).filter(fund -> fund != null)
-				.reduce(BigDecimal.ZERO, BigDecimal::add);
+		String stateCode = stateFundRecord.getStateCode();
 
-		List<ApoComponentEntity> apoComponents = componentRepository.findBySchemeIdAndOfficeId(schemeId, officeId);
+		// 4. Get total active state fund for scheme and state
+		BigDecimal totalStateFund = userSchemeStateFundRepository.getTotalStateFund(schemeId, stateCode);
+		// 5. Get DFO APO components
+		List<ApoComponentEntity> apoComponents = new ArrayList<>();
 
+		for (Long office : officeIds) {
+			apoComponents.addAll(componentRepository.findBySchemeIdAndOfficeId(schemeId, office));
+		}
+		// 6. Get last updated date
 		LocalDateTime lastUpdatedAt = apoComponents.stream().map(ApoComponentEntity::getUpdatedAt)
-				.filter(date -> date != null).max(LocalDateTime::compareTo).orElse(null);
+				.filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null);
 
 		String status = lastUpdatedAt != null ? "Success" : "Failure";
 
+		// 7. Generate proposal ID
 		int currentYear = LocalDate.now().getYear();
 
 		String proposalId = "PROP/" + currentYear + "/" + schemeId;
 
+		// 8. Final response
 		return new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), totalStateFund, lastUpdatedAt,
-				status, userName);
+				status, email, officeIds.get(0));
 	}
 
 	@Override
-	public StateApoSummaryResponse getCwlwApoListing(Long schemeId) {
+	public List<StateApoSummaryResponse> getCwlwApoListing(Long schemeId) {
 
+		// 1. Get logged-in CWLW office IDs
+		Long[] officeIds = currentUserService.getLoggedInUserOfficeId();
+
+		// 2. Validate scheme
 		SchemeEntity scheme = schemeRepository.findById(schemeId).orElseThrow(
 				() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Scheme not found with ID: " + schemeId));
 
-		// Fetch STATE_HOD accounts from user_accounts
-		List<UserAccountEntity> accounts = userAccountRepository.findStateHodAccountsBySchemeId(schemeId);
+		// 3. Get state fund
+		Optional<UserSchemeStateFundEntity> fundRecord = userSchemeStateFundRepository
+				.findBySchemeIdAndIsActiveTrue(schemeId);
 
-		// Calculate total state fund
-		BigDecimal totalStateFund = accounts.stream().map(UserAccountEntity::getStateFund).filter(fund -> fund != null)
-				.reduce(BigDecimal.ZERO, BigDecimal::add);
+		BigDecimal stateFund = fundRecord.map(UserSchemeStateFundEntity::getStateFund).orElse(BigDecimal.ZERO);
 
-		List<ApoComponentEntity> apoComponents = componentRepository.findBySchemeId(schemeId);
-
-		LocalDateTime lastUpdatedAt = apoComponents.stream().map(ApoComponentEntity::getUpdatedAt)
-				.filter(date -> date != null).max(LocalDateTime::compareTo).orElse(null);
-
-		String status = lastUpdatedAt != null ? "Success" : "Failure";
-
+		// 4. Generate proposal ID
 		int currentYear = LocalDate.now().getYear();
-
 		String proposalId = "PROP/" + currentYear + "/" + schemeId;
 
-		return new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), totalStateFund, lastUpdatedAt,
-				status, "CWLW User");
+		// 5. Get office-wise APO summary
+		List<StateApoSummaryResponse> response = new ArrayList<>();
+
+		for (Long officeId : officeIds) {
+
+			List<ApoComponentEntity> apoComponents = componentRepository.findBySchemeIdAndOfficeId(schemeId, officeId);
+
+			// No APO data, skip this office
+			if (apoComponents == null || apoComponents.isEmpty()) {
+				continue;
+			}
+
+			LocalDateTime lastUpdatedAt = apoComponents.stream().map(ApoComponentEntity::getUpdatedAt)
+					.filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null);
+
+			String status = lastUpdatedAt != null ? "Success" : "Failure";
+
+			response.add(new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), stateFund,
+					lastUpdatedAt, status, "CWLW User", officeId));
+		}
+		return response;
+	}
+
+	@Override
+	@Transactional
+	public List<ApoCwlwDecisionResponse> saveCwlwDecision(List<ApoCwlwDecisionRequest> requests) {
+
+		Long[] assignedOfficeIds = currentUserService.getLoggedInUserOfficeId();
+
+		List<ApoCwlwDecisionResponse> responses = new ArrayList<>();
+
+		for (ApoCwlwDecisionRequest request : requests) {
+
+			// 1. Validate scheme
+			schemeRepository.findById(request.schemeId()).orElseThrow(
+					() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Scheme not found: " + request.schemeId()));
+
+			// 2. Validate office authorization
+			if (assignedOfficeIds == null || !Arrays.asList(assignedOfficeIds).contains(request.officeId())) {
+				throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+						"You are not authorized for office: " + request.officeId());
+			}
+
+			// 3. Validate decision
+			String decision = request.decision().trim().toUpperCase();
+
+			// 4. Validate remarks (maximum 500 words)
+			String remarks = request.remarks().trim();
+
+			if (remarks.split("\\s+").length > 500) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Remarks cannot exceed 500 words.");
+			}
+
+			// 5. Find existing decision or create new
+			ApoCwlwDecisionEntity cwlwDecisionEntity = apoCwlwDecisionRepository
+					.findBySchemeIdAndOfficeId(request.schemeId(), request.officeId())
+					.orElseGet(ApoCwlwDecisionEntity::new);
+
+			cwlwDecisionEntity.setSchemeId(request.schemeId());
+			cwlwDecisionEntity.setOfficeId(request.officeId());
+			cwlwDecisionEntity.setDecision(decision);
+			cwlwDecisionEntity.setRemarks(remarks);
+
+			// 6. Save
+			cwlwDecisionEntity = apoCwlwDecisionRepository.save(cwlwDecisionEntity);
+
+			responses.add(new ApoCwlwDecisionResponse(cwlwDecisionEntity.getId(), cwlwDecisionEntity.getSchemeId(),
+					cwlwDecisionEntity.getOfficeId(), cwlwDecisionEntity.getDecision(),
+					cwlwDecisionEntity.getRemarks()));
+		}
+
+		return responses;
 	}
 
 	private record ComponentActivityMapping(ApoComponentEntity component, ApoActivityRequest request) {

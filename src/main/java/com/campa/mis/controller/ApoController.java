@@ -1,5 +1,7 @@
 package com.campa.mis.controller;
 
+import java.util.List;
+
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -10,7 +12,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.campa.mis.dto.request.ApoCwlwDecisionRequest;
 import com.campa.mis.dto.request.ApoSaveRequest;
+import com.campa.mis.dto.response.ApoCwlwDecisionResponse;
 import com.campa.mis.dto.response.ApoGetResponse;
 import com.campa.mis.dto.response.ApoSaveResponse;
 import com.campa.mis.dto.response.StateApoSummaryResponse;
@@ -56,9 +60,9 @@ public class ApoController {
 	}
 
 	@GetMapping("/fetch-cwlw-listing/{schemeId}")
-	public ResponseEntity<StateApoSummaryResponse> getCwlwDfoApoListing(@PathVariable Long schemeId) {
+	public ResponseEntity<List<StateApoSummaryResponse>> getCwlwDfoApoListing(@PathVariable Long schemeId) {
 
-		StateApoSummaryResponse response = this.apoService.getCwlwApoListing(schemeId);
+		List<StateApoSummaryResponse> response = this.apoService.getCwlwApoListing(schemeId);
 
 		return ResponseEntity.ok(response);
 	}
@@ -71,6 +75,13 @@ public class ApoController {
 		return ResponseEntity.ok()
 				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=APO_" + schemeId + ".pdf")
 				.contentType(MediaType.APPLICATION_PDF).body(pdf);
+	}
+
+	@PostMapping("/cwlw-decision")
+	public ResponseEntity<List<ApoCwlwDecisionResponse>> saveCwlwDecision(
+			@Valid @RequestBody List<@Valid ApoCwlwDecisionRequest> requests) {
+
+		return ResponseEntity.ok(apoService.saveCwlwDecision(requests));
 	}
 
 }
