@@ -1,0 +1,16 @@
+package com.campa.mis.dto.response;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+public record DfoApoSummaryResponse(
+        Long schemeId,
+        String proposalId,
+        String schemeName,
+        BigDecimal stateFund,
+        LocalDateTime lastUpdatedAt,
+        String status,
+        String dfoName,
+        Long dfoOfficeId,
+        String stateCode
+) {}

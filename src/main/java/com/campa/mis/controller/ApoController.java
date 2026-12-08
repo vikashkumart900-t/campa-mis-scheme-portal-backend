@@ -17,6 +17,7 @@ import com.campa.mis.dto.request.ApoSaveRequest;
 import com.campa.mis.dto.response.ApoCwlwDecisionResponse;
 import com.campa.mis.dto.response.ApoGetResponse;
 import com.campa.mis.dto.response.ApoSaveResponse;
+import com.campa.mis.dto.response.DfoApoSummaryResponse;
 import com.campa.mis.dto.response.StateApoSummaryResponse;
 import com.campa.mis.service.ApoPdfService;
 import com.campa.mis.service.ApoService;
@@ -52,17 +53,17 @@ public class ApoController {
 	}
 
 	@GetMapping("/fetch-dfo-apo-listing/{schemeId}")
-	public ResponseEntity<StateApoSummaryResponse> getDfoApoListing(@PathVariable Long schemeId) {
+	public ResponseEntity<DfoApoSummaryResponse> getDfoApoListing(@PathVariable Long schemeId) {
 
-		StateApoSummaryResponse response = this.apoService.getDfoApoListing(schemeId);
+		DfoApoSummaryResponse response = this.apoService.getDfoApoListing(schemeId);
 
 		return ResponseEntity.ok(response);
 	}
 
 	@GetMapping("/fetch-cwlw-listing/{schemeId}")
-	public ResponseEntity<List<StateApoSummaryResponse>> getCwlwDfoApoListing(@PathVariable Long schemeId) {
+	public ResponseEntity<List<StateApoSummaryResponse>> getStateApoListingStatus(@PathVariable Long schemeId) {
 
-		List<StateApoSummaryResponse> response = this.apoService.getCwlwApoListing(schemeId);
+		List<StateApoSummaryResponse> response = this.apoService.getStateApoListingStatus(schemeId);
 
 		return ResponseEntity.ok(response);
 	}
@@ -77,11 +78,11 @@ public class ApoController {
 				.contentType(MediaType.APPLICATION_PDF).body(pdf);
 	}
 
-	@PostMapping("/cwlw-decision")
-	public ResponseEntity<List<ApoCwlwDecisionResponse>> saveCwlwDecision(
+	@PostMapping("/state/apo/decision")
+	public ResponseEntity<List<ApoCwlwDecisionResponse>> saveStateApoDecision(
 			@Valid @RequestBody List<@Valid ApoCwlwDecisionRequest> requests) {
 
-		return ResponseEntity.ok(apoService.saveCwlwDecision(requests));
+		return ResponseEntity.ok(apoService.saveStateApoDecision(requests));
 	}
 
 }

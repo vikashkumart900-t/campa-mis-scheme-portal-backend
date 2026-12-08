@@ -1,6 +1,7 @@
 package com.campa.mis.entity;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -38,19 +39,18 @@ public class UserSchemeStateFundEntity {
 	private BigDecimal stateFund = BigDecimal.ZERO;
 
 	@Column(name = "created_at", updatable = false)
-	private OffsetDateTime createdAt;
+	private LocalDateTime createdAt;
 
 	@Column(name = "updated_at")
-	private OffsetDateTime updatedAt;
+	private LocalDateTime updatedAt;
 
 	@Column(name = "is_active")
 	private Boolean isActive;
 
 	@PrePersist
 	protected void onCreate() {
-		OffsetDateTime now = OffsetDateTime.now();
-		createdAt = now;
-		updatedAt = now;
+		createdAt = LocalDateTime.now();
+		updatedAt = LocalDateTime.now();
 
 		if (stateFund == null) {
 			stateFund = BigDecimal.ZERO;
@@ -63,6 +63,6 @@ public class UserSchemeStateFundEntity {
 
 	@PreUpdate
 	protected void onUpdate() {
-		updatedAt = OffsetDateTime.now();
+		updatedAt = LocalDateTime.now();
 	}
 }
