@@ -13,4 +13,6 @@ public interface ApoCwlwDecisionRepository extends JpaRepository<ApoCwlwDecision
 
 	List<ApoCwlwDecisionEntity> findBySchemeIdAndStateCodeIn(Long schemeId, List<String> stateCodes);
 
+	ApoCwlwDecisionEntity findBySchemeIdAndStateCode(Long schemeId, String stateCode);
+
 }

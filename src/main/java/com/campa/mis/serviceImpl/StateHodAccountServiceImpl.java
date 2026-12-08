@@ -168,7 +168,7 @@ public class StateHodAccountServiceImpl implements StateHodAccountService {
 		return accounts.stream().map(account -> {
 
 			UserSchemeStateFundEntity stateFund = userSchemeStateFundRepository
-					.findByUserIdAndSchemeIdAndIsActive(account.getUserId(), schemeId, false).orElse(null);
+					.findByUserIdAndSchemeIdAndIsActive(account.getUserId(), schemeId, true).orElse(null);
 
 			return new StateHodRegistrationResponse(account.getUserId(), schemeId,
 					stateFund != null ? stateFund.getStateCode() : null, account.getFullName(), account.getEmail(),

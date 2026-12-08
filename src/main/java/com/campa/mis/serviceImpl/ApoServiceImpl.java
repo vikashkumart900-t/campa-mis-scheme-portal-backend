@@ -55,6 +55,7 @@ import com.campa.mis.repo.ApoSubActivityRepository;
 import com.campa.mis.repo.ApoYearRepository;
 import com.campa.mis.repo.ApoYearTargetRepository;
 import com.campa.mis.repo.SchemeRepository;
+import com.campa.mis.repo.StateRepository;
 import com.campa.mis.repo.UserSchemeStateFundRepository;
 import com.campa.mis.service.ApoService;
 import com.campa.mis.service.CurrentUserService;
@@ -76,6 +77,7 @@ public class ApoServiceImpl implements ApoService {
 	private final UserSchemeStateFundRepository userSchemeStateFundRepository;
 	private final ApoCwlwDecisionRepository apoCwlwDecisionRepository;
 	private final SchemeService schemeService;
+	private final StateRepository stateRepository;
 
 	@Override
 	@Transactional
@@ -479,6 +481,7 @@ public class ApoServiceImpl implements ApoService {
 		BigDecimal stateFund = fundRecord.map(UserSchemeStateFundEntity::getStateFund).orElse(BigDecimal.ZERO);
 
 		String stateCode = fundRecord.map(UserSchemeStateFundEntity::getStateCode).orElse("N/A");
+		Optional<StateEntity> states = this.stateRepository.findByStateCode(stateCode);
 
 		// Generate proposal ID
 		int currentYear = LocalDate.now().getYear();
@@ -502,8 +505,8 @@ public class ApoServiceImpl implements ApoService {
 					.orElseGet(LocalDateTime::now);
 
 			// Get role-wise decisions
-			ApoCwlwDecisionEntity decision = apoCwlwDecisionRepository.findBySchemeIdAndOfficeId(schemeId, officeId)
-					.orElse(null);
+
+			ApoCwlwDecisionEntity decision = apoCwlwDecisionRepository.findBySchemeIdAndStateCode(schemeId, stateCode);
 
 			String cwlwStatus = "Pending";
 			String pdStatus = "Pending";
@@ -518,8 +521,9 @@ public class ApoServiceImpl implements ApoService {
 				campaStatus = decision.getCampaDecision() != null ? decision.getCampaDecision() : "Pending";
 			}
 
-			response.add(new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), stateFund,
-					lastUpdatedAt, cwlwStatus, pdStatus, campaStatus, officeId, stateCode));
+			response.add(
+					new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), stateFund, lastUpdatedAt,
+							cwlwStatus, pdStatus, campaStatus, officeId, stateCode, states.get().getStateName()));
 		}
 
 		return response;
@@ -585,7 +589,6 @@ public class ApoServiceImpl implements ApoService {
 
 				entity.setSchemeId(request.schemeId());
 				entity.setStateCode(request.stateCode());
-				entity.setOfficeId(request.officeId());
 
 				validateDecision(request.pdDecision(), request.pdRemarks());
 
@@ -602,7 +605,6 @@ public class ApoServiceImpl implements ApoService {
 
 				entity.setSchemeId(request.schemeId());
 				entity.setStateCode(request.stateCode());
-				entity.setOfficeId(request.officeId());
 
 				validateDecision(request.campaDecision(), request.campaRemarks());
 
@@ -617,7 +619,8 @@ public class ApoServiceImpl implements ApoService {
 			entity = apoCwlwDecisionRepository.save(entity);
 
 			responses.add(new ApoCwlwDecisionResponse(entity.getId(), entity.getSchemeId(), entity.getOfficeId(),
-					entity.getCwlwDecision(), entity.getCwlwRemarks()));
+					entity.getCwlwDecision(), entity.getCwlwRemarks(), entity.getPdDecision(), entity.getPdRemarks(),
+					entity.getCampaDecision(), entity.getCampaRemarks()));
 		}
 
 		return responses;
