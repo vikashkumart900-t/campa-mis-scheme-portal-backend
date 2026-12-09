@@ -10,9 +10,9 @@ public interface ApoComponentRepository extends JpaRepository<ApoComponentEntity
 
 	List<ApoComponentEntity> findBySchemeId(Long schemeId);
 
-	void deleteBySchemeId(Long schemeId);
+	void deleteBySchemeIdAndOfficeId(Long schemeId, Long officeId);
 
-	List<ApoComponentEntity> findBySchemeIdAndOfficeIdOrderByDisplayOrderAsc(Long schemeId,Long officeId);
+	List<ApoComponentEntity> findBySchemeIdAndOfficeIdOrderByDisplayOrderAsc(Long schemeId, Long officeId);
 
 	List<ApoComponentEntity> findBySchemeIdAndOfficeId(Long schemeId, Long officeId);
 

@@ -8,20 +8,25 @@ import com.campa.mis.dto.response.ApoCwlwDecisionResponse;
 import com.campa.mis.dto.response.ApoGetResponse;
 import com.campa.mis.dto.response.ApoSaveResponse;
 import com.campa.mis.dto.response.DfoApoSummaryResponse;
+import com.campa.mis.dto.response.NominatedStateResponse;
 import com.campa.mis.dto.response.StateApoSummaryResponse;
 
 import jakarta.validation.Valid;
 
 public interface ApoService {
 
-	ApoSaveResponse saveApo(Long schemeId, ApoSaveRequest request);
+	ApoSaveResponse saveStatedApo(Long schemeId, ApoSaveRequest request);
 
-	ApoGetResponse getApo(Long schemeId);
+	ApoGetResponse getStateApo(Long schemeId);
 
 	DfoApoSummaryResponse getDfoApoListing(Long schemeId);
 
 	List<StateApoSummaryResponse> getStateApoListingStatus(Long schemeId);
 
+	List<StateApoSummaryResponse> getPdCampaListingStatus(Long schemeId);
+
 	List<ApoCwlwDecisionResponse> saveStateApoDecision(List<@Valid ApoCwlwDecisionRequest> requests);
+
+	List<NominatedStateResponse> getNominatedStates(Long schemeId);
 
 }

@@ -11,18 +11,12 @@ import com.campa.mis.entity.UserSchemeStateFundEntity;
 
 public interface UserSchemeStateFundRepository extends JpaRepository<UserSchemeStateFundEntity, Long> {
 
-	List<UserSchemeStateFundEntity> findBySchemeId(Long schemeId);
-
-	List<UserSchemeStateFundEntity> findByUserId(Long userId);
-
 	Optional<UserSchemeStateFundEntity> findByUserIdAndSchemeIdAndStateCode(Long userId, Long schemeId,
 			String stateCode);
 
-	Optional<UserSchemeStateFundEntity> findBySchemeIdAndIsActiveTrue(Long schemeId);
+	List<UserSchemeStateFundEntity> findAllBySchemeIdAndIsActiveTrue(Long schemeId);
 
 	List<UserSchemeStateFundEntity> findBySchemeIdAndStateCodeIn(Long schemeId, List<String> stateCodes);
-
-	Optional<UserSchemeStateFundEntity> findByUserIdAndSchemeIdAndIsActiveTrue(Long userId, Long schemeId);
 
 	@Query("""
 			    SELECT COALESCE(SUM(u.stateFund), 0)
@@ -33,19 +27,8 @@ public interface UserSchemeStateFundRepository extends JpaRepository<UserSchemeS
 			""")
 	BigDecimal getTotalStateFund(@Param("schemeId") Long schemeId, @Param("stateCode") String stateCode);
 
-	@Query("""
-			    SELECT COALESCE(SUM(u.stateFund), 0)
-			    FROM UserSchemeStateFundEntity u
-			    WHERE u.schemeId = :schemeId
-			      AND u.stateCode = :stateCode
-			      AND u.isActive = true
-			""")
-	BigDecimal getApplicableStateFund(@Param("schemeId") Long schemeId, @Param("stateCode") String stateCode);
-
 	Optional<UserSchemeStateFundEntity> findByUserIdAndSchemeIdAndIsActive(Long userId, Long schemeId,
 			Boolean isActive);
-
-	boolean existsByUserIdAndSchemeIdAndIsActive(Long userId, Long schemeId, Boolean isActive);
 
 	Optional<UserSchemeStateFundEntity> findFirstByStateCodeIgnoreCase(String stateCode);
 

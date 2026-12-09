@@ -6,7 +6,10 @@ import jakarta.validation.Valid;
 
 public record ApoSaveRequest(
 
+    Long officeId,
     
+    String stateName,
+		
     List<@Valid ApoYearRequest> years,
 
     

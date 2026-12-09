@@ -18,6 +18,7 @@ import com.campa.mis.dto.response.ApoCwlwDecisionResponse;
 import com.campa.mis.dto.response.ApoGetResponse;
 import com.campa.mis.dto.response.ApoSaveResponse;
 import com.campa.mis.dto.response.DfoApoSummaryResponse;
+import com.campa.mis.dto.response.NominatedStateResponse;
 import com.campa.mis.dto.response.StateApoSummaryResponse;
 import com.campa.mis.service.ApoPdfService;
 import com.campa.mis.service.ApoService;
@@ -35,19 +36,19 @@ public class ApoController {
 
 	// CREATE / UPDATE APO
 	@PostMapping("/state-apo/{schemeId}")
-	public ResponseEntity<ApoSaveResponse> saveApo(@PathVariable Long schemeId,
+	public ResponseEntity<ApoSaveResponse> saveStatedApo(@PathVariable Long schemeId,
 			@Valid @RequestBody ApoSaveRequest request) {
 
-		ApoSaveResponse response = this.apoService.saveApo(schemeId, request);
+		ApoSaveResponse response = this.apoService.saveStatedApo(schemeId, request);
 
 		return ResponseEntity.ok(response);
 	}
 
 	// GET COMPLETE APO BY SCHEME ID
 	@GetMapping("/fetch-state-apo/{schemeId}")
-	public ResponseEntity<ApoGetResponse> getApo(@PathVariable Long schemeId) {
+	public ResponseEntity<ApoGetResponse> getStateApo(@PathVariable Long schemeId) {
 
-		ApoGetResponse response = this.apoService.getApo(schemeId);
+		ApoGetResponse response = this.apoService.getStateApo(schemeId);
 
 		return ResponseEntity.ok(response);
 	}
@@ -68,6 +69,14 @@ public class ApoController {
 		return ResponseEntity.ok(response);
 	}
 
+	@GetMapping("/fetch-pd-campa-listing/{schemeId}")
+	public ResponseEntity<List<StateApoSummaryResponse>> getPdCampaListingStatus(@PathVariable Long schemeId) {
+
+		List<StateApoSummaryResponse> response = apoService.getPdCampaListingStatus(schemeId);
+
+		return ResponseEntity.ok(response);
+	}
+
 	@GetMapping("/apo-pdf/{schemeId}")
 	public ResponseEntity<byte[]> downloadApoPdf(@PathVariable Long schemeId) {
 
@@ -83,6 +92,12 @@ public class ApoController {
 			@Valid @RequestBody List<@Valid ApoCwlwDecisionRequest> requests) {
 
 		return ResponseEntity.ok(apoService.saveStateApoDecision(requests));
+	}
+
+	@GetMapping("/fetch-nominated-states/{schemeId}")
+	public ResponseEntity<List<NominatedStateResponse>> getNominatedStates(@PathVariable Long schemeId) {
+
+		return ResponseEntity.ok(apoService.getNominatedStates(schemeId));
 	}
 
 }

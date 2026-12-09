@@ -59,7 +59,7 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 	@Override
 	public byte[] generateApoPdf(Long schemeId) {
 
-		ApoGetResponse response = apoService.getApo(schemeId);
+		ApoGetResponse response = apoService.getStateApo(schemeId);
 
 		if (response == null) {
 			throw new RuntimeException("APO details not found for scheme ID: " + schemeId);

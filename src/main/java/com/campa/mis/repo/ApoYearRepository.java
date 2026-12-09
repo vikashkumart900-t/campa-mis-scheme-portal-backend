@@ -8,8 +8,8 @@ import com.campa.mis.entity.ApoYearEntity;
 
 public interface ApoYearRepository extends JpaRepository<ApoYearEntity, Long> {
 
-	List<ApoYearEntity> findBySchemeIdOrderByYearNumber(Long schemeId);
+	void deleteBySchemeIdAndOfficeId(Long schemeId, Long officeId);
 
-	void deleteBySchemeId(Long schemeId);
+	List<ApoYearEntity> findBySchemeIdAndOfficeIdOrderByYearNumber(Long schemeId, Long officeId);
 
 }

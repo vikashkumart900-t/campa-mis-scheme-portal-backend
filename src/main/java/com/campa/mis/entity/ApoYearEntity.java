@@ -27,6 +27,12 @@ public class ApoYearEntity {
 	@Column(name = "created_at")
 	private LocalDateTime createdAt;
 
+	@Column(name = "office_id")
+	private Long officeId;
+
+	@Column(name = "state_code")
+	private String stateCode;
+
 	@PrePersist
 	protected void onCreate() {
 		createdAt = LocalDateTime.now();

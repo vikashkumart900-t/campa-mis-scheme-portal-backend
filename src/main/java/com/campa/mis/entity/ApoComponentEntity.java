@@ -35,6 +35,9 @@ public class ApoComponentEntity {
 
 	@Column(name = "office_id")
 	private Long officeId;
+	
+	@Column(name = "state_code")
+	private String stateCode;
 
 	@PrePersist
 	protected void onCreate() {
