@@ -17,11 +17,11 @@ public interface ApoService {
 
 	ApoSaveResponse saveStatedApo(Long schemeId, ApoSaveRequest request);
 
-	ApoGetResponse getStateApo(Long schemeId);
+	ApoGetResponse getStateApo(Long schemeId, Long officeId);
 
 	DfoApoSummaryResponse getDfoApoListing(Long schemeId);
 
-	List<StateApoSummaryResponse> getStateApoListingStatus(Long schemeId);
+	List<StateApoSummaryResponse> getCwlwApoListingStatus(Long schemeId);
 
 	List<StateApoSummaryResponse> getPdCampaListingStatus(Long schemeId);
 

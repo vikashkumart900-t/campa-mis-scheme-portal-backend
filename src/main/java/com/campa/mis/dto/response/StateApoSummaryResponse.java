@@ -16,6 +16,7 @@ public record StateApoSummaryResponse(
         String campaStatus,
 
         Long officeId,
+        String officeName,
         String stateCode,
         String stateName
 

@@ -56,6 +56,7 @@ import com.campa.mis.repo.ApoCwlwDecisionRepository;
 import com.campa.mis.repo.ApoSubActivityRepository;
 import com.campa.mis.repo.ApoYearRepository;
 import com.campa.mis.repo.ApoYearTargetRepository;
+import com.campa.mis.repo.PariveshUserOfficeRepository;
 import com.campa.mis.repo.SchemeRepository;
 import com.campa.mis.repo.StateRepository;
 import com.campa.mis.repo.UserSchemeStateFundRepository;
@@ -80,6 +81,7 @@ public class ApoServiceImpl implements ApoService {
 	private final ApoCwlwDecisionRepository apoCwlwDecisionRepository;
 	private final SchemeService schemeService;
 	private final StateRepository stateRepository;
+	private final PariveshUserOfficeRepository pariveshUserOfficeRepository;
 
 	@Override
 	@Transactional
@@ -306,7 +308,7 @@ public class ApoServiceImpl implements ApoService {
 
 	@Override
 	@Transactional(readOnly = true)
-	public ApoGetResponse getStateApo(Long schemeId) {
+	public ApoGetResponse getStateApo(Long schemeId, Long officeId) {
 
 		// Get logged-in user's office IDs
 		Long[] officeIds = currentUserService.getLoggedInUserOfficeId();
@@ -319,12 +321,16 @@ public class ApoServiceImpl implements ApoService {
 		List<ApoComponentEntity> components = new ArrayList<>();
 		List<ApoYearEntity> years = new ArrayList<>();
 
-		for (Long officeId : officeIds) {
+//		for (Long officeId1 : officeIds) {
+//
+//			components.addAll(componentRepository.findBySchemeIdAndOfficeIdOrderByDisplayOrderAsc(schemeId, officeId1));
+//
+//			years.addAll(yearRepository.findBySchemeIdAndOfficeIdOrderByYearNumber(schemeId, officeId1));
+//		}
 
-			components.addAll(componentRepository.findBySchemeIdAndOfficeIdOrderByDisplayOrderAsc(schemeId, officeId));
+		components.addAll(componentRepository.findBySchemeIdAndOfficeIdOrderByDisplayOrderAsc(schemeId, officeId));
 
-			years.addAll(yearRepository.findBySchemeIdAndOfficeIdOrderByYearNumber(schemeId, officeId));
-		}
+		years.addAll(yearRepository.findBySchemeIdAndOfficeIdOrderByYearNumber(schemeId, officeId));
 
 		if (components.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND,
@@ -472,7 +478,7 @@ public class ApoServiceImpl implements ApoService {
 	}
 
 	@Override
-	public List<StateApoSummaryResponse> getStateApoListingStatus(Long schemeId) {
+	public List<StateApoSummaryResponse> getCwlwApoListingStatus(Long schemeId) {
 
 		// Get logged-in CWLW office IDs
 		Long[] officeIds = currentUserService.getLoggedInUserOfficeId();
@@ -542,9 +548,11 @@ public class ApoServiceImpl implements ApoService {
 
 			}
 
+			String officeName = pariveshUserOfficeRepository.findDistinctOfficeNameByOfficeId(officeId).orElse("N/A");
+
 			response.add(new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), stateFund,
 					lastUpdatedAt, cwlwStatus, decision.getPdDecision(), decision.getCampaDecision(), officeId,
-					stateCode, states.get().getStateName()));
+					officeName, stateCode, states.get().getStateName()));
 		}
 
 		return response;
@@ -592,7 +600,6 @@ public class ApoServiceImpl implements ApoService {
 			LocalDateTime lastUpdatedAt = fundRecord.getUpdatedAt() != null ? fundRecord.getUpdatedAt()
 					: LocalDateTime.now();
 
-			// If no decision record exists, return Pending status
 			if (decisions.isEmpty()) {
 
 //				response.add(new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), stateFund,
@@ -611,8 +618,11 @@ public class ApoServiceImpl implements ApoService {
 
 					String campaStatus = decision.getCampaDecision() != null ? decision.getCampaDecision() : "Pending";
 
+					String officeName = pariveshUserOfficeRepository.findDistinctOfficeNameByOfficeId(officeId)
+							.orElse("N/A");
+
 					response.add(new StateApoSummaryResponse(schemeId, proposalId, scheme.getSchemeName(), stateFund,
-							lastUpdatedAt, cwlwStatus, pdStatus, campaStatus, officeId, stateCode,
+							lastUpdatedAt, cwlwStatus, pdStatus, campaStatus, officeId, officeName, stateCode,
 							state.getStateName()));
 				}
 			}

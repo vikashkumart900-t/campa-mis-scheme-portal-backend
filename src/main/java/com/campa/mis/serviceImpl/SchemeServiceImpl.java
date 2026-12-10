@@ -52,6 +52,8 @@ import com.campa.mis.dto.request.ResetPasswordRequest;
 import com.campa.mis.dto.response.LoginResponse;
 import com.campa.mis.dto.response.NodalOfficerDetailsDTO;
 import com.campa.mis.dto.response.NodalOfficerDetailsResponse;
+import com.campa.mis.dto.response.PariveshLoginData;
+import com.campa.mis.dto.response.PariveshRoleOfficeDto;
 import com.campa.mis.dto.response.ProgramOrganizationsResponseDTO;
 import com.campa.mis.dto.response.SchemeDetailsResponse;
 import com.campa.mis.dto.response.StateDistrictResponse;
@@ -59,6 +61,7 @@ import com.campa.mis.dto.response.UserAccountProjection;
 import com.campa.mis.entity.DistrictEntity;
 import com.campa.mis.entity.NodalOfficerEntity;
 import com.campa.mis.entity.OrganizationEntity;
+import com.campa.mis.entity.PariveshUserOfficeEntity;
 import com.campa.mis.entity.PasswordResetRequestEntity;
 import com.campa.mis.entity.SchemeEntity;
 import com.campa.mis.entity.SchemeImplementationDistrictEntity;
@@ -70,6 +73,7 @@ import com.campa.mis.entity.UserSchemeStateFundEntity;
 import com.campa.mis.repo.DistrictRepository;
 import com.campa.mis.repo.NodalOfficerRepository;
 import com.campa.mis.repo.OrganizationRepository;
+import com.campa.mis.repo.PariveshUserOfficeRepository;
 import com.campa.mis.repo.PasswordResetRequestRepository;
 import com.campa.mis.repo.ProgramDivisionRepository;
 import com.campa.mis.repo.SchemeImplementationDistrictRepository;
@@ -125,6 +129,7 @@ public class SchemeServiceImpl implements SchemeService {
 	private final PariveshEmailServiceImpl pariveshEmailService;
 	private final StateHodAsyncEmailService stateHodAsyncEmailService;
 	private final UserSchemeStateFundRepository userSchemeStateFundRepository;
+	private final PariveshUserOfficeRepository pariveshUserOfficeRepository;
 
 	// 1. Organizations, states, program divisions and sub-agencies
 	@Override
@@ -353,6 +358,11 @@ public class SchemeServiceImpl implements SchemeService {
 				user = saveUpdateNationalCampaUser(request, roleDetails, data.path("name").asText(""));
 			} else {
 				user = saveUpdateCampaUserDfo(request, roleDetails, data.path("name").asText(""));
+
+				PariveshLoginData pariveshData = objectMapper.treeToValue(data, PariveshLoginData.class);
+
+				// Save DFO office details
+				savePariveshUserOffices(pariveshData);
 			}
 
 			// 5. Generate CAMPA JWT
@@ -381,6 +391,56 @@ public class SchemeServiceImpl implements SchemeService {
 		} catch (Exception ex) {
 
 			throw new RuntimeException("Failed to process PARIVESH login response: " + ex.getMessage(), ex);
+		}
+	}
+
+	@Transactional
+	public void savePariveshUserOffices(PariveshLoginData data) {
+
+		if (data.roleNameAbbreviationDtos() == null || data.roleNameAbbreviationDtos().isEmpty()) {
+			return;
+		}
+
+		for (PariveshRoleOfficeDto dto : data.roleNameAbbreviationDtos()) {
+
+			// Save only DFO role
+			if (!"FC_DFO".equalsIgnoreCase(dto.roleAbbreviation())) {
+				continue;
+			}
+
+			PariveshUserOfficeEntity entity = pariveshUserOfficeRepository
+					.findByPariveshUserIdAndOfficeIdAndRoleId(data.userId(), dto.officeId(), dto.roleId())
+					.orElse(new PariveshUserOfficeEntity());
+
+			entity.setPariveshUserId(data.userId());
+			entity.setUsername(data.username());
+			entity.setFullName(data.name());
+
+			entity.setStateId(data.stateId());
+			entity.setStateName(data.stateName());
+
+			entity.setRoleId(dto.roleId());
+			entity.setRoleName(dto.roleName());
+			entity.setRoleAbbreviation(dto.roleAbbreviation());
+
+			entity.setOfficeId(dto.officeId());
+			entity.setOfficeName(dto.officeName());
+
+			entity.setOfficeTypeId(dto.officeTypeId());
+			entity.setOfficeTypeName(dto.officeTypeName());
+			entity.setOfficeTypeAbbreviation(dto.officeTypeAbbreviation());
+
+			entity.setSectorId(dto.sectorId());
+			entity.setSectorCode(dto.sectorCode());
+			entity.setSectorName(dto.sectorName());
+
+			entity.setWorkgroupId(dto.workgroupId());
+			entity.setWorkgroupName(dto.workgroupName());
+
+			entity.setUserType(data.userType());
+			entity.setIsActive(true);
+
+			pariveshUserOfficeRepository.save(entity);
 		}
 	}
 

@@ -1,11 +1,13 @@
-
 package com.campa.mis.serviceImpl;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-
+import java.util.Locale;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -14,16 +16,16 @@ import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.springframework.stereotype.Service;
-
 import com.campa.mis.dto.response.ApoGetResponse;
 import com.campa.mis.dto.response.ApoComponentResponse;
 import com.campa.mis.dto.response.ApoActivityResponse;
 import com.campa.mis.dto.response.ApoSubActivityResponse;
 import com.campa.mis.dto.response.ApoTargetResponse;
 import com.campa.mis.dto.response.ApoYearResponse;
+import com.campa.mis.entity.SchemeEntity;
+import com.campa.mis.repo.SchemeRepository;
 import com.campa.mis.service.ApoPdfService;
 import com.campa.mis.service.ApoService;
-
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -31,19 +33,24 @@ import lombok.RequiredArgsConstructor;
 public class ApoPdfServiceImpl implements ApoPdfService {
 
 	private final ApoService apoService;
+	public final SchemeRepository schemeRepository;
 
+	// A4 Landscape
 	private static final float PAGE_WIDTH = PDRectangle.A4.getHeight();
 	private static final float PAGE_HEIGHT = PDRectangle.A4.getWidth();
 
 	private static final float MARGIN = 30;
 	private static final float TABLE_WIDTH = PAGE_WIDTH - (2 * MARGIN);
 
-	private static final float ITEM_WIDTH = 155;
-	private static final float UNIT_WIDTH = 42;
-	private static final float YEAR_WIDTH = (TABLE_WIDTH - ITEM_WIDTH - UNIT_WIDTH) / 5;
+	private static final float ITEM_WIDTH = 190;
+	private static final float UNIT_WIDTH = 50;
 
 	private static final float BOTTOM_LIMIT = 55;
 
+	private static final float FONT_SIZE = 7.5f;
+	private static final float LINE_HEIGHT = 10f;
+
+	// CAMPA theme
 	private static final PDColor NAVY = new PDColor(new float[] { 0.09f, 0.19f, 0.33f }, PDDeviceRGB.INSTANCE);
 
 	private static final PDColor BLUE = new PDColor(new float[] { 0.20f, 0.39f, 0.60f }, PDDeviceRGB.INSTANCE);
@@ -56,10 +63,12 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 
 	private static final PDColor BLACK = new PDColor(new float[] { 0.12f, 0.12f, 0.12f }, PDDeviceRGB.INSTANCE);
 
-	@Override
-	public byte[] generateApoPdf(Long schemeId) {
+	private static final PDColor BORDER = new PDColor(new float[] { 0.72f, 0.78f, 0.84f }, PDDeviceRGB.INSTANCE);
 
-		ApoGetResponse response = apoService.getStateApo(schemeId);
+	@Override
+	public byte[] generateApoPdf(Long schemeId, Long officeId) {
+
+		ApoGetResponse response = apoService.getStateApo(schemeId, officeId);
 
 		if (response == null) {
 			throw new RuntimeException("APO details not found for scheme ID: " + schemeId);
@@ -67,7 +76,11 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 
 		try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
 
-			PdfWriter writer = new PdfWriter(document, schemeId, response.years());
+			List<SchemeEntity> scheme = schemeRepository.findByIsActiveTrue();
+
+			String schemeName = scheme.get(0).getSchemeName();
+
+			PdfWriter writer = new PdfWriter(document, schemeName, response.years(), response.components());
 
 			writer.createFirstPage();
 
@@ -89,22 +102,27 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 	private static class PdfWriter {
 
 		private final PDDocument document;
-		private final Long schemeId;
+		private final String schemeName;
 		private final List<ApoYearResponse> years;
+		private final List<ApoComponentResponse> components;
+
+		private final float yearWidth;
 
 		private PDPageContentStream content;
 		private float y;
 
-		PdfWriter(PDDocument document, Long schemeId, List<ApoYearResponse> years) {
+		PdfWriter(PDDocument document, String schemeName, List<ApoYearResponse> years,
+				List<ApoComponentResponse> components) {
 
 			this.document = document;
-			this.schemeId = schemeId;
-			this.years = years;
-		}
+			this.schemeName = schemeName;
+			this.years = years == null ? List.of() : years;
+			this.components = components == null ? List.of() : components;
 
-		// --------------------------------------------------
-		// PAGE CREATION
-		// --------------------------------------------------
+			int yearCount = Math.max(this.years.size(), 1);
+
+			this.yearWidth = (TABLE_WIDTH - ITEM_WIDTH - UNIT_WIDTH) / yearCount;
+		}
 
 		void createFirstPage() throws IOException {
 
@@ -112,7 +130,7 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 
 			drawMainHeading();
 
-//			drawTableHeader();
+			drawSummary();
 		}
 
 		private void createPage(boolean repeatedHeader) throws IOException {
@@ -135,74 +153,145 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 			}
 		}
 
+//		private void drawMainHeading() throws IOException {
+//
+//			// Main heading background
+//			drawRectangle(MARGIN, y - 65, TABLE_WIDTH, 65, NAVY);
+//
+//			drawText("ANNUAL PLAN OF OPERATION", MARGIN + 15, y - 40, 19, PDType1Font.HELVETICA_BOLD, WHITE);
+//
+//			// drawText("CAMPA SCHEME", MARGIN + 15, y - 55, 9, PDType1Font.HELVETICA_BOLD,
+//			// LIGHT_BLUE);
+//
+//			String schemeText = "Scheme: " + schemeName;
+//
+//			drawText(schemeText, MARGIN + 15, y - 55, 9, PDType1Font.HELVETICA_BOLD, WHITE);
+//
+//			y -= 80;
+//
+//			String financialYears = buildFinancialYears();
+//
+//			drawText(financialYears, MARGIN + 5, y, 9, PDType1Font.HELVETICA_BOLD, NAVY);
+//
+//			y -= 25;
+//		}
+
 		private void drawMainHeading() throws IOException {
 
-			drawText("ANNUAL PLAN OF OPERATION", MARGIN, y, 19, PDType1Font.HELVETICA_BOLD, NAVY);
+			// Main heading background
+			drawRectangle(MARGIN, y - 65, TABLE_WIDTH, 65, NAVY);
+
+			drawText("ANNUAL PLAN OF OPERATION", MARGIN + 15, y - 40, 19, PDType1Font.HELVETICA_BOLD, WHITE);
+
+			String schemeText = "Scheme: " + schemeName;
+
+			drawText(schemeText, MARGIN + 15, y - 55, 9, PDType1Font.HELVETICA_BOLD, WHITE);
+
+			y -= 80;
+
+			String financialYears = buildFinancialYears();
+			String legendText = " :  P = Physical Target  |  F = Financial Target";
+
+			// Financial Years
+			drawText(financialYears, MARGIN + 5, y, 9, PDType1Font.HELVETICA_BOLD, NAVY);
+
+			// Calculate Financial Years text width
+			float financialYearsWidth = getTextWidth(financialYears, PDType1Font.HELVETICA_BOLD, 9);
+
+			// Legend beside Financial Years
+			drawText(legendText, MARGIN + financialYearsWidth + 20, y, 9, PDType1Font.HELVETICA_BOLD, NAVY);
 
 			y -= 25;
+		}
 
-			drawText("CAMPA", MARGIN, y, 13, PDType1Font.HELVETICA_BOLD, BLUE);
+		private String buildFinancialYears() {
 
-			drawText("SCHEME ID: " + schemeId, PAGE_WIDTH - 160, y, 10, PDType1Font.HELVETICA_BOLD, BLACK);
-
-			y -= 20;
-
-			String financialYears = "Financial Years: ";
+			StringBuilder result = new StringBuilder("Financial Years: ");
 
 			for (int i = 0; i < years.size(); i++) {
-				financialYears += years.get(i).yearLabel();
+
+				result.append(years.get(i).yearLabel());
 
 				if (i < years.size() - 1) {
-					financialYears += ", ";
+					result.append(", ");
 				}
 			}
 
-			drawText(financialYears, MARGIN, y, 9, PDType1Font.HELVETICA, BLACK);
-
-			y -= 20;
+			return result.toString();
 		}
 
 		private void drawRepeatedHeading() throws IOException {
 
 			drawText("CAMPA - ANNUAL PLAN OF OPERATION", MARGIN, y, 11, PDType1Font.HELVETICA_BOLD, NAVY);
 
-			drawText("SCHEME ID: " + schemeId, PAGE_WIDTH - 150, y, 9, PDType1Font.HELVETICA_BOLD, BLACK);
+			String schemeText = "SCHEME ID: " + schemeName;
 
-			y -= 25;
+			float textWidth = getTextWidth(schemeText, PDType1Font.HELVETICA_BOLD, 9);
+
+			drawText(schemeText, PAGE_WIDTH - MARGIN - textWidth, y, 9, PDType1Font.HELVETICA_BOLD, BLACK);
+
+			y -= 22;
 		}
 
-		// --------------------------------------------------
-		// COMPONENT SECTION
-		// --------------------------------------------------
+		private void drawSummary() throws IOException {
 
-		void drawComponent(ApoComponentResponse component) throws IOException {
+			int componentCount = components.size();
 
+			int activityCount = components.stream().mapToInt(c -> c.activities() == null ? 0 : c.activities().size())
+					.sum();
+
+			int subActivityCount = components.stream().filter(c -> c.activities() != null)
+					.flatMap(c -> c.activities().stream())
+					.mapToInt(a -> a.subActivities() == null ? 0 : a.subActivities().size()).sum();
+
+			float boxGap = 12;
+			float boxWidth = (TABLE_WIDTH - (2 * boxGap)) / 3;
+			float boxHeight = 42;
+
+			drawSummaryBox(MARGIN, y, boxWidth, boxHeight, "TOTAL COMPONENTS", componentCount);
+
+			drawSummaryBox(MARGIN + boxWidth + boxGap, y, boxWidth, boxHeight, "TOTAL ACTIVITIES", activityCount);
+
+			drawSummaryBox(MARGIN + (boxWidth + boxGap) * 2, y, boxWidth, boxHeight, "TOTAL SUB-ACTIVITIES",
+					subActivityCount);
+
+			y -= boxHeight + 20;
+		}
+
+		private void drawSummaryBox(float x, float top, float width, float height, String label, int count)
+				throws IOException {
+
+			drawRectangle(x, top - height, width, height, LIGHT_BLUE);
+
+			content.setStrokingColor(BORDER);
+			content.setLineWidth(0.5f);
+
+			content.addRect(x, top - height, width, height);
+
+			content.stroke();
+
+			drawText(String.valueOf(count), x + 10, top - 18, 15, PDType1Font.HELVETICA_BOLD, NAVY);
+
+			drawText(label, x + 45, top - 23, 8, PDType1Font.HELVETICA_BOLD, BLUE);
+		}
+
+		private int componentCounter = 0;
+
+		private void drawComponent(ApoComponentResponse component) throws IOException {
+
+			componentCounter++;
 			ensureSpace(100, false);
 
 			y -= 5;
 
+			String componentTitle = "Component " + componentCounter + ": " + component.componentName();
+
 			// Component heading
-			drawRectangle(MARGIN, y - 22, TABLE_WIDTH, 25, NAVY);
-
-			drawText(component.componentName(), MARGIN + 10, y - 14, 12, PDType1Font.HELVETICA_BOLD, WHITE);
-
-			y -= 35;
-
-			// Component unit
-			drawText("Unit: " + (component.unit() == null ? "-" : component.unit()), MARGIN + 5, y, 9,
-					PDType1Font.HELVETICA_BOLD, BLACK);
+			drawSectionBar(componentTitle, NAVY, WHITE, 12);
 
 			y -= 15;
 
-			// Component justification
-			String justification = component.justification() == null ? "-" : component.justification();
-
-			drawWrappedText("Justification: " + justification, MARGIN + 5, y, TABLE_WIDTH - 10, 8,
-					PDType1Font.HELVETICA, BLACK);
-
-			y -= 20;
-
-			// Only one table header
+			// Target table header
 			drawTableHeader();
 
 			// Component-level targets
@@ -216,28 +305,22 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 			if (component.activities() != null) {
 
 				for (ApoActivityResponse activity : component.activities()) {
-
 					drawActivity(activity);
 				}
 			}
 
-			y -= 20;
+			y -= 15;
 		}
-		// --------------------------------------------------
-		// ACTIVITY SECTION
-		// --------------------------------------------------
 
 		private void drawActivity(ApoActivityResponse activity) throws IOException {
 
-			ensureSpace(65, true);
+			ensureSpace(45, true);
 
-			y -= 5;
+			y -= 3;
 
-			drawRectangle(MARGIN, y - 20, TABLE_WIDTH, 22, LIGHT_BLUE);
+			String activityTitle = "Activity: " + activity.activityName();
 
-			drawText(activity.activityName(), MARGIN + 10, y - 13, 10, PDType1Font.HELVETICA_BOLD, NAVY);
-
-			y -= 30;
+			drawSectionBar(activityTitle, LIGHT_BLUE, NAVY, 10);
 
 			if (activity.subActivities() != null) {
 
@@ -248,46 +331,27 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 			}
 		}
 
-		// --------------------------------------------------
-		// SUB-ACTIVITY SECTION
-		// --------------------------------------------------
-
 		private void drawSubActivity(ApoSubActivityResponse subActivity) throws IOException {
-
-			String justification = subActivity.justification() == null || subActivity.justification().isBlank() ? "-"
-					: subActivity.justification();
-
-			float justificationHeight = calculateWrappedHeight("Justification: " + justification, TABLE_WIDTH - 15, 8,
-					PDType1Font.HELVETICA);
-
-			ensureSpace(43 + justificationHeight, true);
 
 			List<ApoTargetResponse> targets = subActivity.targets() == null ? List.of() : subActivity.targets();
 
+			float rowHeight = calculateTargetRowHeight(subActivity.subActivityName(),
+					subActivity.unit() == null ? "-" : subActivity.unit(), targets);
+
+			ensureSpace(rowHeight + 5, true);
+
+			// Sub-activity target row
 			drawTargetRow(subActivity.subActivityName(), subActivity.unit() == null ? "-" : subActivity.unit(),
 					targets);
-
-			// Justification row
-			float textY = y - 2;
-
-			drawWrappedText("Justification: " + justification, MARGIN + 8, textY, TABLE_WIDTH - 16, 8,
-					PDType1Font.HELVETICA, BLACK);
-
-			y -= justificationHeight + 12;
 		}
-
-		// --------------------------------------------------
-		// TABLE HEADER
-		// --------------------------------------------------
 
 		private void drawTableHeader() throws IOException {
 
-			float height = 28;
-
+			float height = 30;
 			float x = MARGIN;
 			float top = y;
 
-			drawCell(x, top, ITEM_WIDTH, height, "COMPONENT / SUB-ACTIVITY", NAVY, WHITE, true);
+			drawCell(x, top, ITEM_WIDTH, height, "COMPONENT", NAVY, WHITE, true);
 
 			x += ITEM_WIDTH;
 
@@ -297,21 +361,17 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 
 			for (ApoYearResponse year : years) {
 
-				drawCell(x, top, YEAR_WIDTH, height, year.yearLabel(), NAVY, WHITE, true);
+				drawCell(x, top, yearWidth, height, year.yearLabel(), NAVY, WHITE, true);
 
-				x += YEAR_WIDTH;
+				x += yearWidth;
 			}
 
 			y -= height;
 		}
 
-		// --------------------------------------------------
-		// TARGET ROW
-		// --------------------------------------------------
-
 		private void drawTargetRow(String name, String unit, List<ApoTargetResponse> targets) throws IOException {
 
-			float rowHeight = 38;
+			float rowHeight = calculateTargetRowHeight(name, unit, targets);
 
 			ensureSpace(rowHeight + 5, true);
 
@@ -322,7 +382,7 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 
 			x += ITEM_WIDTH;
 
-			drawCell(x, top, UNIT_WIDTH, rowHeight, unit, LIGHT_GREY, BLACK, true);
+			drawCell(x, top, UNIT_WIDTH, rowHeight, unit, LIGHT_GREY, BLACK, false);
 
 			x += UNIT_WIDTH;
 
@@ -333,19 +393,37 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 				String value;
 
 				if (target == null) {
+
 					value = "P: 0.00\nF: 0.00";
+
 				} else {
-					value = String.format(java.util.Locale.US, "P: %.2f\nF: %.2f",
+
+					value = String.format(Locale.US, "P: %.2f\nF: %.2f",
 							target.physicalTarget() == null ? 0.0 : target.physicalTarget(),
 							target.financialTarget() == null ? 0.0 : target.financialTarget());
 				}
 
-				drawCell(x, top, YEAR_WIDTH, rowHeight, value, WHITE, BLACK, false);
+				drawCell(x, top, yearWidth, rowHeight, value, WHITE, BLACK, false);
 
-				x += YEAR_WIDTH;
+				x += yearWidth;
 			}
 
 			y -= rowHeight;
+		}
+
+		private float calculateTargetRowHeight(String name, String unit, List<ApoTargetResponse> targets)
+				throws IOException {
+
+			int maxLines = 2;
+
+			List<String> nameLines = wrapText(cleanText(name), PDType1Font.HELVETICA_BOLD, FONT_SIZE, ITEM_WIDTH - 10);
+
+			List<String> unitLines = wrapText(cleanText(unit), PDType1Font.HELVETICA, FONT_SIZE, UNIT_WIDTH - 8);
+
+			maxLines = Math.max(maxLines, nameLines.size());
+			maxLines = Math.max(maxLines, unitLines.size());
+
+			return Math.max(38, (maxLines * LINE_HEIGHT) + 12);
 		}
 
 		private ApoTargetResponse findTarget(List<ApoTargetResponse> targets, Integer yearNumber) {
@@ -358,18 +436,14 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 					.orElse(null);
 		}
 
-		// --------------------------------------------------
-		// TABLE CELL
-		// --------------------------------------------------
-
 		private void drawCell(float x, float top, float width, float height, String value, PDColor background,
 				PDColor textColor, boolean bold) throws IOException {
 
 			drawRectangle(x, top - height, width, height, background);
 
 			// Cell border
-			content.setStrokingColor(BLUE);
-			content.setLineWidth(0.4f);
+			content.setStrokingColor(BORDER);
+			content.setLineWidth(0.5f);
 
 			content.addRect(x, top - height, width, height);
 
@@ -377,31 +451,61 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 
 			PDType1Font font = bold ? PDType1Font.HELVETICA_BOLD : PDType1Font.HELVETICA;
 
-			String[] lines = value == null ? new String[] { "-" } : value.split("\n");
+			List<String> lines = new ArrayList<>();
 
-			float fontSize = 7.5f;
+			String[] paragraphs = value == null ? new String[] { "-" } : value.split("\n");
 
-			float textY = top - 13;
+			for (String paragraph : paragraphs) {
+
+				List<String> wrapped = wrapText(cleanText(paragraph), font, FONT_SIZE, width - 8);
+
+				lines.addAll(wrapped);
+			}
+
+			if (lines.isEmpty()) {
+				lines.add("-");
+			}
+
+			float totalTextHeight = lines.size() * LINE_HEIGHT;
+
+			float textY = top - ((height - totalTextHeight) / 2) - FONT_SIZE;
 
 			for (String line : lines) {
 
-				float textWidth = getTextWidth(line, font, fontSize);
+				float textWidth = getTextWidth(line, font, FONT_SIZE);
 
 				float textX = x + (width - textWidth) / 2;
 
-				if (textX < x + 3) {
-					textX = x + 3;
+				if (textX < x + 4) {
+					textX = x + 4;
 				}
 
-				drawText(line, textX, textY, fontSize, font, textColor);
+				drawText(line, textX, textY, FONT_SIZE, font, textColor);
 
-				textY -= 12;
+				textY -= LINE_HEIGHT;
 			}
 		}
 
-		// --------------------------------------------------
-		// DRAWING HELPERS
-		// --------------------------------------------------
+		private void drawSectionBar(String title, PDColor background, PDColor textColor, float fontSize)
+				throws IOException {
+
+			List<String> lines = wrapText(cleanText(title), PDType1Font.HELVETICA_BOLD, fontSize, TABLE_WIDTH - 20);
+
+			float height = Math.max(23, (lines.size() * (fontSize + 3)) + 10);
+
+			drawRectangle(MARGIN, y - height, TABLE_WIDTH, height, background);
+
+			float textY = y - 15;
+
+			for (String line : lines) {
+
+				drawText(line, MARGIN + 10, textY, fontSize, PDType1Font.HELVETICA_BOLD, textColor);
+
+				textY -= fontSize + 3;
+			}
+
+			y -= height + 8;
+		}
 
 		private void drawText(String text, float x, float y, float fontSize, PDType1Font font, PDColor color)
 				throws IOException {
@@ -427,25 +531,15 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 			content.fill();
 		}
 
-		private void drawWrappedText(String text, float x, float startY, float maxWidth, float fontSize,
-				PDType1Font font, PDColor color) throws IOException {
-
-			List<String> lines = wrapText(cleanText(text), font, fontSize, maxWidth);
-
-			float currentY = startY;
-
-			for (String line : lines) {
-
-				drawText(line, x, currentY, fontSize, font, color);
-
-				currentY -= fontSize + 3;
-			}
-		}
-
 		private List<String> wrapText(String text, PDType1Font font, float fontSize, float maxWidth)
 				throws IOException {
 
 			List<String> lines = new ArrayList<>();
+
+			if (text == null || text.isBlank()) {
+				lines.add("-");
+				return lines;
+			}
 
 			StringBuilder currentLine = new StringBuilder();
 
@@ -489,7 +583,7 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 
 		private String cleanText(String text) {
 
-			if (text == null) {
+			if (text == null || text.isBlank()) {
 				return "-";
 			}
 
@@ -497,10 +591,6 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 			// Replace unsupported characters safely.
 			return text.replaceAll("[^\\x20-\\x7E]", "?");
 		}
-
-		// --------------------------------------------------
-		// PAGE SPACE MANAGEMENT
-		// --------------------------------------------------
 
 		private void ensureSpace(float requiredHeight, boolean repeatTableHeader) throws IOException {
 
@@ -514,10 +604,6 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 				}
 			}
 		}
-
-		// --------------------------------------------------
-		// PAGE NUMBERS
-		// --------------------------------------------------
 
 		void addPageNumbers() throws IOException {
 
@@ -535,6 +621,7 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 				try (PDPageContentStream footer = new PDPageContentStream(document, page,
 						PDPageContentStream.AppendMode.APPEND, true, true)) {
 
+					// Footer separator
 					footer.setStrokingColor(BLUE);
 					footer.setLineWidth(0.5f);
 
@@ -542,6 +629,7 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 					footer.lineTo(PAGE_WIDTH - MARGIN, 35);
 					footer.stroke();
 
+					// Left footer
 					footer.beginText();
 
 					footer.setFont(PDType1Font.HELVETICA, 8);
@@ -550,13 +638,22 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 
 					footer.newLineAtOffset(MARGIN, 22);
 
-					footer.showText("CAMPA - Annual Plan of Operation | Scheme ID: " + schemeId);
+					footer.showText("CAMPA - Annual Plan of Operation | " + schemeName);
 
+					footer.endText();
+
+					// Right footer
 					String pageText = "Page " + (i + 1) + " of " + totalPages;
 
-					float textWidth = PDType1Font.HELVETICA.getStringWidth(pageText) / 1000 * 8;
+					float pageTextWidth = PDType1Font.HELVETICA.getStringWidth(pageText) / 1000 * 8;
 
-					footer.newLineAtOffset(PAGE_WIDTH - (2 * MARGIN) - textWidth, 0);
+					footer.beginText();
+
+					footer.setFont(PDType1Font.HELVETICA, 8);
+
+					footer.setNonStrokingColor(NAVY);
+
+					footer.newLineAtOffset(PAGE_WIDTH - MARGIN - pageTextWidth, 22);
 
 					footer.showText(pageText);
 

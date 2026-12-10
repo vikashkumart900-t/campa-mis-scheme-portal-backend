@@ -45,10 +45,10 @@ public class ApoController {
 	}
 
 	// GET COMPLETE APO BY SCHEME ID
-	@GetMapping("/fetch-state-apo/{schemeId}")
-	public ResponseEntity<ApoGetResponse> getStateApo(@PathVariable Long schemeId) {
+	@GetMapping("/fetch-state-apo/{schemeId}/{officeId}")
+	public ResponseEntity<ApoGetResponse> getStateApo(@PathVariable Long schemeId, @PathVariable Long officeId) {
 
-		ApoGetResponse response = this.apoService.getStateApo(schemeId);
+		ApoGetResponse response = this.apoService.getStateApo(schemeId, officeId);
 
 		return ResponseEntity.ok(response);
 	}
@@ -62,9 +62,9 @@ public class ApoController {
 	}
 
 	@GetMapping("/fetch-cwlw-listing/{schemeId}")
-	public ResponseEntity<List<StateApoSummaryResponse>> getStateApoListingStatus(@PathVariable Long schemeId) {
+	public ResponseEntity<List<StateApoSummaryResponse>> getCwlwApoListingStatus(@PathVariable Long schemeId) {
 
-		List<StateApoSummaryResponse> response = this.apoService.getStateApoListingStatus(schemeId);
+		List<StateApoSummaryResponse> response = this.apoService.getCwlwApoListingStatus(schemeId);
 
 		return ResponseEntity.ok(response);
 	}
@@ -77,10 +77,10 @@ public class ApoController {
 		return ResponseEntity.ok(response);
 	}
 
-	@GetMapping("/apo-pdf/{schemeId}")
-	public ResponseEntity<byte[]> downloadApoPdf(@PathVariable Long schemeId) {
+	@GetMapping("/apo-pdf/{schemeId}/{officeId}")
+	public ResponseEntity<byte[]> downloadApoPdf(@PathVariable Long schemeId, @PathVariable Long officeId) {
 
-		byte[] pdf = this.apoPdfService.generateApoPdf(schemeId);
+		byte[] pdf = this.apoPdfService.generateApoPdf(schemeId,officeId);
 
 		return ResponseEntity.ok()
 				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=APO_" + schemeId + ".pdf")
