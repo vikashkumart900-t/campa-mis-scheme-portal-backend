@@ -29,7 +29,7 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/api/v1/mis")
 @RequiredArgsConstructor
-public class ApoController {
+public class StateApoController {
 
 	private final ApoService apoService;
 	private final ApoPdfService apoPdfService;

@@ -2,12 +2,10 @@ package com.campa.mis.serviceImpl;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -16,9 +14,10 @@ import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.springframework.stereotype.Service;
-import com.campa.mis.dto.response.ApoGetResponse;
-import com.campa.mis.dto.response.ApoComponentResponse;
+
 import com.campa.mis.dto.response.ApoActivityResponse;
+import com.campa.mis.dto.response.ApoComponentResponse;
+import com.campa.mis.dto.response.ApoGetResponse;
 import com.campa.mis.dto.response.ApoSubActivityResponse;
 import com.campa.mis.dto.response.ApoTargetResponse;
 import com.campa.mis.dto.response.ApoYearResponse;
@@ -26,6 +25,8 @@ import com.campa.mis.entity.SchemeEntity;
 import com.campa.mis.repo.SchemeRepository;
 import com.campa.mis.service.ApoPdfService;
 import com.campa.mis.service.ApoService;
+import com.campa.mis.service.CentralApoService;
+
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -34,6 +35,7 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 
 	private final ApoService apoService;
 	public final SchemeRepository schemeRepository;
+	private final CentralApoService centralApoService;
 
 	// A4 Landscape
 	private static final float PAGE_WIDTH = PDRectangle.A4.getHeight();
@@ -152,29 +154,6 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 				drawTableHeader();
 			}
 		}
-
-//		private void drawMainHeading() throws IOException {
-//
-//			// Main heading background
-//			drawRectangle(MARGIN, y - 65, TABLE_WIDTH, 65, NAVY);
-//
-//			drawText("ANNUAL PLAN OF OPERATION", MARGIN + 15, y - 40, 19, PDType1Font.HELVETICA_BOLD, WHITE);
-//
-//			// drawText("CAMPA SCHEME", MARGIN + 15, y - 55, 9, PDType1Font.HELVETICA_BOLD,
-//			// LIGHT_BLUE);
-//
-//			String schemeText = "Scheme: " + schemeName;
-//
-//			drawText(schemeText, MARGIN + 15, y - 55, 9, PDType1Font.HELVETICA_BOLD, WHITE);
-//
-//			y -= 80;
-//
-//			String financialYears = buildFinancialYears();
-//
-//			drawText(financialYears, MARGIN + 5, y, 9, PDType1Font.HELVETICA_BOLD, NAVY);
-//
-//			y -= 25;
-//		}
 
 		private void drawMainHeading() throws IOException {
 
@@ -660,6 +639,51 @@ public class ApoPdfServiceImpl implements ApoPdfService {
 					footer.endText();
 				}
 			}
+		}
+	}
+
+	@Override
+	public byte[] generateCentralApoPdf(Long schemeId,Long organizationId) {
+
+		ApoGetResponse response = centralApoService.getCentralApo(schemeId,organizationId);
+
+		if (response == null) {
+			throw new RuntimeException("Central APO details not found for scheme ID: " + schemeId);
+		}
+
+		return generatePdf(schemeId, response);
+	}
+
+
+	// COMMON PDF GENERATOR
+	private byte[] generatePdf(Long schemeId, ApoGetResponse response) {
+
+		try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+
+			// Fetch actual scheme name
+			SchemeEntity scheme = schemeRepository.findById(schemeId)
+					.orElseThrow(() -> new RuntimeException("Scheme not found with ID: " + schemeId));
+
+			String schemeName = scheme.getSchemeName();
+
+			// Reuse same PDF writer for State and Central APO
+			PdfWriter writer = new PdfWriter(document, schemeName, response.years(), response.components());
+
+			writer.createFirstPage();
+
+			for (ApoComponentResponse component : response.components()) {
+				writer.drawComponent(component);
+			}
+
+			writer.addPageNumbers();
+
+			document.save(output);
+
+			return output.toByteArray();
+
+		} catch (IOException e) {
+
+			throw new RuntimeException("Failed to generate APO PDF for scheme ID: " + schemeId, e);
 		}
 	}
 }
