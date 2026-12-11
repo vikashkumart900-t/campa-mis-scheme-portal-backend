@@ -17,39 +17,6 @@ public interface NodalOfficerRepository extends JpaRepository<NodalOfficerEntity
 
 	Optional<NodalOfficerEntity> findBySchemeId(Long schemeId);
 
-//	@Query("""
-//			    SELECT
-//			        ndo.schemeId AS schemeId,
-//
-//			        FUNCTION('split_part', sc.schemeName, ':', 1) AS schemeName,
-//
-//			        ndo.schemeDuration AS schemeDuration,
-//			        ndo.proposedFinancialOutlay AS proposedFinancialOutlay,
-//
-//			        CONCAT(
-//			            'PROP/',
-//			            CAST(YEAR(CURRENT_DATE) AS string),
-//			            '/',
-//			            CAST(ndo.schemeId AS string)
-//			        ) AS proposalId,
-//
-//			        srs.hodStatus AS hodStatus,
-//			        srs.pdStatus AS pdStatus,
-//			        srs.campaStatus AS campaStatus,
-//			        srs.createdAt AS submissionDate
-//
-//			    FROM NodalOfficerEntity ndo
-//
-//			    INNER JOIN SchemeEntity sc
-//			        ON sc.schemeId = ndo.schemeId
-//
-//			    LEFT JOIN SchemeRoleStatusEntity srs
-//			        ON srs.schemeId = ndo.schemeId
-//
-//			    WHERE ndo.schemeId = :schemeId
-//			""")
-//	Optional<ProposalListingProjectionResponse> findProposalDetailsBySchemeId(@Param("schemeId") Long schemeId);
-
 	@Query(value = """
 			SELECT
 			    ndo.scheme_id AS "schemeId",

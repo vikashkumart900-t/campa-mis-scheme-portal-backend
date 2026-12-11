@@ -17,6 +17,7 @@ import com.campa.mis.dto.request.ApoSaveRequest;
 import com.campa.mis.dto.request.ApoSubActivityRequest;
 import com.campa.mis.dto.request.ApoTargetRequest;
 import com.campa.mis.dto.request.ApoYearRequest;
+import com.campa.mis.dto.request.CentralApoDecisionRequest;
 import com.campa.mis.dto.response.ApoActivityResponse;
 import com.campa.mis.dto.response.ApoComponentResponse;
 import com.campa.mis.dto.response.ApoGetResponse;
@@ -24,17 +25,24 @@ import com.campa.mis.dto.response.ApoSaveResponse;
 import com.campa.mis.dto.response.ApoSubActivityResponse;
 import com.campa.mis.dto.response.ApoTargetResponse;
 import com.campa.mis.dto.response.ApoYearResponse;
+import com.campa.mis.dto.response.CentralApoListingResponse;
 import com.campa.mis.entity.CentralApoComponentEntity;
+import com.campa.mis.entity.CentralApoDecisionEntity;
 import com.campa.mis.entity.CentralApoActivityEntity;
 import com.campa.mis.entity.CentralApoSubActivityEntity;
 import com.campa.mis.entity.CentralApoYearEntity;
 import com.campa.mis.entity.CentralApoYearTargetEntity;
+import com.campa.mis.entity.SchemeEntity;
 import com.campa.mis.repo.CentralApoComponentRepository;
+import com.campa.mis.repo.CentralApoDecisionRepository;
 import com.campa.mis.repo.CentralApoActivityRepository;
 import com.campa.mis.repo.CentralApoSubActivityRepository;
 import com.campa.mis.repo.CentralApoYearRepository;
 import com.campa.mis.repo.CentralApoYearTargetRepository;
+import com.campa.mis.repo.SchemeRepository;
 import com.campa.mis.service.CentralApoService;
+import com.campa.mis.service.CurrentUserService;
+
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -46,6 +54,9 @@ public class CentralApoServiceImpl implements CentralApoService {
 	private final CentralApoSubActivityRepository subActivityRepository;
 	private final CentralApoYearRepository yearRepository;
 	private final CentralApoYearTargetRepository targetRepository;
+	private final CentralApoDecisionRepository centralApoDecisionRepository;
+	private final SchemeRepository schemeRepository;
+	private final CurrentUserService currentUserService;
 
 	// CREATE / UPDATE CENTRAL APO
 	@Override
@@ -68,7 +79,7 @@ public class CentralApoServiceImpl implements CentralApoService {
 
 		// Delete existing APO data
 
-		deleteExistingCentralApo(schemeId,organizationId);
+		deleteExistingCentralApo(schemeId, organizationId);
 
 		// Save years
 
@@ -215,11 +226,13 @@ public class CentralApoServiceImpl implements CentralApoService {
 	}
 
 	// DELETE EXISTING CENTRAL APO
-	private void deleteExistingCentralApo(Long schemeId,Long organizationId) {
+	private void deleteExistingCentralApo(Long schemeId, Long organizationId) {
 
-		List<CentralApoComponentEntity> components = componentRepository.findBySchemeIdAndOrganizationId(schemeId,organizationId);
+		List<CentralApoComponentEntity> components = componentRepository.findBySchemeIdAndOrganizationId(schemeId,
+				organizationId);
 
-		List<CentralApoYearEntity> years = yearRepository.findBySchemeIdAndOrganizationIdOrderByYearNumberAsc(schemeId,organizationId);
+		List<CentralApoYearEntity> years = yearRepository.findBySchemeIdAndOrganizationIdOrderByYearNumberAsc(schemeId,
+				organizationId);
 
 		List<Long> componentIds = components.stream().map(CentralApoComponentEntity::getId).toList();
 
@@ -248,13 +261,13 @@ public class CentralApoServiceImpl implements CentralApoService {
 			}
 
 			// Delete components
-			componentRepository.deleteBySchemeIdAndOrganizationId(schemeId,organizationId);
+			componentRepository.deleteBySchemeIdAndOrganizationId(schemeId, organizationId);
 		}
 
 		// Delete years
 
 		if (!yearIds.isEmpty()) {
-			yearRepository.deleteBySchemeIdAndOrganizationId(schemeId,organizationId);
+			yearRepository.deleteBySchemeIdAndOrganizationId(schemeId, organizationId);
 		}
 	}
 
@@ -357,6 +370,92 @@ public class CentralApoServiceImpl implements CentralApoService {
 		}
 
 		return new ApoGetResponse(schemeId, yearResponses, componentResponses);
+	}
+
+	@Override
+	@Transactional
+	public CentralApoListingResponse getCentralApoListing(Long schemeId, Long organizationId) {
+
+		SchemeEntity scheme = schemeRepository.findById(schemeId).orElseThrow(
+				() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Scheme not found with ID: " + schemeId));
+
+		List<CentralApoComponentEntity> components = componentRepository.findBySchemeIdAndOrganizationId(schemeId,
+				organizationId);
+
+		List<CentralApoYearEntity> years = yearRepository.findBySchemeIdAndOrganizationIdOrderByYearNumberAsc(schemeId,
+				organizationId);
+
+		if (components.isEmpty() || years.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					"Please save Central APO data before submitting.");
+		}
+
+		CentralApoDecisionEntity decision = centralApoDecisionRepository
+				.findBySchemeIdAndOrganizationId(schemeId, organizationId).orElseGet(CentralApoDecisionEntity::new);
+
+		decision.setSchemeId(schemeId);
+		decision.setOrganizationId(organizationId);
+		decision.setIaDecision("SUBMITTED");
+		decision.setUpdatedAt(LocalDateTime.now());
+
+		decision = centralApoDecisionRepository.save(decision);
+
+		return new CentralApoListingResponse(schemeId, scheme.getSchemeName(), decision.getIaDecision(),
+				decision.getHodDecision(), decision.getPdDecision(), decision.getCampaDecision(),
+				decision.getHodRemarks(), decision.getPdRemarks(), decision.getCampaRemarks(), decision.getUpdatedAt());
+	}
+
+	@Override
+	@Transactional
+	public CentralApoListingResponse saveCentralApoDecision(Long schemeId, Long organizationId,
+			CentralApoDecisionRequest request) {
+
+		SchemeEntity scheme = schemeRepository.findById(schemeId).orElseThrow(
+				() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Scheme not found with ID: " + schemeId));
+
+		if (request.campaDecision() == null || request.hodDecision() == null || request.pdDecision() == null) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Decision is required.");
+		}
+
+		String roleCode = currentUserService.getLoggedInUserRoleCode();
+
+		CentralApoDecisionEntity centralApoDecisionEntity = centralApoDecisionRepository
+				.findBySchemeIdAndOrganizationId(schemeId, organizationId).orElseThrow(
+						() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Central APO submission not found."));
+
+		if (!"SUBMITTED".equalsIgnoreCase(centralApoDecisionEntity.getIaDecision())) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "IA has not submitted Central APO yet.");
+		}
+
+		// 5. Update decision according to logged-in role
+		switch (roleCode.toUpperCase()) {
+
+		case "HOD" -> {
+			centralApoDecisionEntity.setHodDecision(request.hodDecision());
+			centralApoDecisionEntity.setHodRemarks(request.hodRemarks());
+		}
+
+		case "PD" -> {
+			centralApoDecisionEntity.setPdDecision(request.pdDecision());
+			centralApoDecisionEntity.setPdRemarks(request.pdRemarks());
+		}
+
+		case "CAMPA", "NATIONAL_CAMPA" -> {
+			centralApoDecisionEntity.setCampaDecision(request.campaDecision());
+			centralApoDecisionEntity.setCampaRemarks(request.campaRemarks());
+		}
+
+		default -> throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+				"You are not authorized to give Central APO decision.");
+		}
+
+		centralApoDecisionEntity.setUpdatedAt(LocalDateTime.now());
+
+		CentralApoDecisionEntity saved = centralApoDecisionRepository.save(centralApoDecisionEntity);
+
+		return new CentralApoListingResponse(schemeId, scheme.getSchemeName(), saved.getIaDecision(),
+				saved.getHodDecision(), saved.getPdDecision(), saved.getCampaDecision(), saved.getHodRemarks(),
+				saved.getPdRemarks(), saved.getCampaRemarks(), saved.getUpdatedAt());
 	}
 
 	// TARGET RESPONSE MAPPING
