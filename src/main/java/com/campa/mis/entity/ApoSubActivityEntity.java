@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table(name = "apo_sub_activities", schema = "mis_scheme")
+@Table(name = "state_apo_sub_activities", schema = "mis_scheme")
 @Data
 @NoArgsConstructor
 public class ApoSubActivityEntity {
@@ -32,6 +32,12 @@ public class ApoSubActivityEntity {
 
 	@Column(name = "updated_at")
 	private LocalDateTime updatedAt;
+
+	@Column(name = "kml_file", columnDefinition = "BYTEA")
+	private byte[] kmlFile;
+
+	@Column(name = "image_file", columnDefinition = "BYTEA")
+	private byte[] imageFile;
 
 	@PrePersist
 	protected void onCreate() {

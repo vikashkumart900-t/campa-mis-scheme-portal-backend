@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table(name = "apo_years", schema = "mis_scheme")
+@Table(name = "state_apo_years", schema = "mis_scheme")
 @Data
 @NoArgsConstructor
 public class ApoYearEntity {

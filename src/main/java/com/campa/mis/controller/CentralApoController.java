@@ -69,7 +69,10 @@ public class CentralApoController {
 
 	@PostMapping("/central-apo/decision/{schemeId}/{organizationId}")
 	public ResponseEntity<CentralApoListingResponse> submitCentralApo(@PathVariable Long schemeId,
-			@PathVariable Long organizationId, CentralApoDecisionRequest apoDecisionRequest) {
+			@PathVariable Long organizationId, @RequestBody CentralApoDecisionRequest apoDecisionRequest) {
+
+		System.out.println("Request: " + apoDecisionRequest);
+		System.out.println("HOD Decision: " + apoDecisionRequest.hodDecision());
 
 		CentralApoListingResponse response = centralApoService.saveCentralApoDecision(schemeId, organizationId,
 				apoDecisionRequest);

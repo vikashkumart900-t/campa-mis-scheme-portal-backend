@@ -413,10 +413,6 @@ public class CentralApoServiceImpl implements CentralApoService {
 		SchemeEntity scheme = schemeRepository.findById(schemeId).orElseThrow(
 				() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Scheme not found with ID: " + schemeId));
 
-		if (request.campaDecision() == null || request.hodDecision() == null || request.pdDecision() == null) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Decision is required.");
-		}
-
 		String roleCode = currentUserService.getLoggedInUserRoleCode();
 
 		CentralApoDecisionEntity centralApoDecisionEntity = centralApoDecisionRepository
@@ -427,20 +423,31 @@ public class CentralApoServiceImpl implements CentralApoService {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "IA has not submitted Central APO yet.");
 		}
 
-		// 5. Update decision according to logged-in role
 		switch (roleCode.toUpperCase()) {
 
 		case "HOD" -> {
+			if (request.hodDecision() == null) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "HOD decision is required.");
+			}
+
 			centralApoDecisionEntity.setHodDecision(request.hodDecision());
 			centralApoDecisionEntity.setHodRemarks(request.hodRemarks());
 		}
 
 		case "PD" -> {
+			if (request.pdDecision() == null) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "PD decision is required.");
+			}
+
 			centralApoDecisionEntity.setPdDecision(request.pdDecision());
 			centralApoDecisionEntity.setPdRemarks(request.pdRemarks());
 		}
 
 		case "CAMPA", "NATIONAL_CAMPA" -> {
+			if (request.campaDecision() == null) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "CAMPA decision is required.");
+			}
+
 			centralApoDecisionEntity.setCampaDecision(request.campaDecision());
 			centralApoDecisionEntity.setCampaRemarks(request.campaRemarks());
 		}
